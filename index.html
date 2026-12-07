@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)">
-  <!-- NOTA: meta tag apple-mobile-web-app-capable omesso intenzionalmente per condividere lo stesso localStorage tra icona Home Safari e Comandi Rapidi iOS -->
+  <!-- NOTA: meta tag apple-mobile-web-app-capable omesso intenzionalmente per preservare il comportamento del localStorage su iOS -->
+  <!-- Se carichi un file icon.png su GitHub, rimuovi il commento alla riga seguente: -->
+  <!-- <link rel="apple-touch-icon" href="icon.png"> -->
   <title>MieiPacchi — Spedizioni, Locker, Resi &amp; Spese</title>
   <style>
     /* ==========================================================================
@@ -628,7 +630,7 @@
       gap: 6px;
       font-size: 12px;
       color: var(--text-muted);
-      margin-bottom: 3px;
+      margin-bottom: 4px;
     }
 
     .store-name {
@@ -677,6 +679,21 @@
       white-space: nowrap;
     }
 
+    .badge-clickable {
+      padding: 4px 10px;
+      min-height: 28px;
+      border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+      transition: transform 0.12s, filter 0.15s;
+    }
+
+    .badge-clickable:hover {
+      filter: brightness(0.95);
+    }
+
+    .badge-clickable:active {
+      transform: scale(0.95);
+    }
+
     .badge-ordered { background: var(--slate-soft); color: var(--slate-text); }
     .badge-in_transit { background: var(--accent-soft); color: var(--accent-text); }
     .badge-out_for_delivery { background: var(--purple-soft); color: var(--purple-text); }
@@ -693,6 +710,7 @@
     .card-info-row {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 8px 14px;
       font-size: 12.5px;
       color: var(--text-secondary);
@@ -702,6 +720,21 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
+    }
+
+    .tracking-chip {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      padding: 2px 7px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .tracking-chip:hover {
+      background: var(--bg-hover);
+      color: var(--text);
     }
 
     .locker-box {
@@ -749,19 +782,6 @@
       border-top: 1px solid var(--border);
     }
 
-    .status-select {
-      min-height: 36px;
-      padding: 0 10px;
-      border-radius: var(--radius-sm);
-      background: var(--bg-subtle);
-      border: 1px solid var(--border);
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--text);
-      outline: none;
-      max-width: 165px;
-    }
-
     .action-chip-btn {
       display: inline-flex;
       align-items: center;
@@ -773,7 +793,11 @@
       color: var(--text-secondary);
       font-size: 12.5px;
       font-weight: 600;
-      transition: background 0.15s, color 0.15s;
+      transition: background 0.15s, color 0.15s, transform 0.1s;
+    }
+
+    .action-chip-btn:active {
+      transform: scale(0.97);
     }
 
     .action-chip-btn:hover {
@@ -789,6 +813,55 @@
     .action-chip-btn.danger:hover {
       background: var(--red-soft);
       color: var(--red-text);
+    }
+
+    /* Status Picker Modal */
+    .status-next-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .status-next-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .status-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .status-option-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-subtle);
+      border: 1.5px solid transparent;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-align: left;
+      transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    }
+
+    .status-option-btn:active {
+      transform: scale(0.98);
+    }
+
+    .status-option-btn.current {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-text);
     }
 
     /* ==========================================================================
@@ -1118,6 +1191,7 @@
       background: var(--bg-elevated);
       border-radius: var(--radius-sm);
       border-left: 3px solid var(--accent);
+      word-break: break-word;
     }
 
     .diff-label {
@@ -1266,7 +1340,7 @@
 
           <div class="field" style="margin-bottom:10px;">
             <label for="smart-textarea">Testo email, SMS corriere o dettagli ordine (puoi anche incollare un'immagine)</label>
-            <textarea id="smart-textarea" class="textarea" placeholder="Incolla qui il testo di Amazon, BRT, Poste, Zalando, InPost..."></textarea>
+            <textarea id="smart-textarea" class="textarea" placeholder="Incolla qui il testo di Amazon, BRT, Poste, GLS, Zalando, InPost..."></textarea>
           </div>
 
           <div id="smart-image-preview" class="img-preview-wrap hidden" style="margin-bottom:10px;">
@@ -1283,6 +1357,17 @@
         <button class="btn btn-secondary" data-close-modal="modal-smart">Annulla</button>
         <button class="btn btn-primary" id="btn-smart-analyze">Analizza con AI</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CAMBIA STATO RAPIDO (BADGE CLICCABILE) -->
+  <div class="modal-backdrop" id="modal-status">
+    <div class="modal-sheet" style="max-width:460px;" role="dialog" aria-modal="true" aria-labelledby="modal-status-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-status-title">Aggiorna stato</h2>
+        <button class="btn-icon" data-close-modal="modal-status" aria-label="Chiudi">&times;</button>
+      </div>
+      <div class="modal-body" id="status-picker-body"></div>
     </div>
   </div>
 
@@ -1328,6 +1413,10 @@
           <div class="field full">
             <label for="f-trackingCode">Codice Tracking</label>
             <input type="text" id="f-trackingCode" class="input" placeholder="es. IT1234567890">
+          </div>
+          <div class="field full">
+            <label for="f-trackingUrl">Link diretto tracciamento (opzionale, prioritario)</label>
+            <input type="url" id="f-trackingUrl" class="input" placeholder="https://... (estratto in automatico dall'email se presente)">
           </div>
           <div class="field">
             <label for="f-orderDate">Data Ordine</label>
@@ -1449,7 +1538,7 @@
     'use strict';
 
     /* ==========================================================================
-       1. DATE & AMOUNT UTILITIES (ZERO-CRASH, LOCAL-TIME SAFE)
+       1. DATE, URL & AMOUNT UTILITIES (ZERO-CRASH, LOCAL-TIME SAFE)
        ========================================================================== */
     function pad2(n) {
       return String(n).padStart(2, '0');
@@ -1460,11 +1549,6 @@
       return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     }
 
-    /**
-     * Valida e converte qualsiasi stringa data ragionevole in YYYY-MM-DD reale.
-     * Supporta YYYY-MM-DD, ISO timestamps, DD/MM/YYYY e DD-MM-YYYY.
-     * Ritorna null se non valida (mai RangeError, mai XSS).
-     */
     function sanitizeISODate(val) {
       if (!val || typeof val !== 'string') return null;
       const s = val.trim();
@@ -1489,6 +1573,34 @@
       const test = new Date(y, m - 1, d);
       if (test.getFullYear() !== y || test.getMonth() !== m - 1 || test.getDate() !== d) return null;
       return `${y}-${pad2(m)}-${pad2(d)}`;
+    }
+
+    function sanitizeHttpUrl(val) {
+      if (!val || typeof val !== 'string') return null;
+      const trimmed = val.trim();
+      if (!trimmed) return null;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return parsed.href;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function cleanTrackingCode(code) {
+      if (!code || typeof code !== 'string') return '';
+      return code.replace(/\s+/g, '').trim();
+    }
+
+    function normalizeMatchCode(code) {
+      if (!code || typeof code !== 'string') return '';
+      return code.replace(/[\s\-_]+/g, '').trim().toLowerCase();
+    }
+
+    function sanitizeApiKey(key) {
+      if (!key || typeof key !== 'string') return '';
+      return key.replace(/[\s\u200B-\u200D\uFEFF]/g, '').trim();
     }
 
     function addDaysISO(baseISO, days) {
@@ -1526,10 +1638,6 @@
       return `${d}/${m}/${y}`;
     }
 
-    /**
-     * Parsing difensivo importi: supporta numeri, "49,90", "1.249,90", "€ 49,90", "49.90 EUR".
-     * Ritorna numero finito >= 0 arrotondato a 2 decimali, oppure null (mai NaN).
-     */
     function parseAmount(val) {
       if (val === null || val === undefined || val === '') return null;
       if (typeof val === 'number') {
@@ -1539,7 +1647,6 @@
       let s = String(val).trim().replace(/[€$£a-zA-Z\s]/g, '');
       if (!s) return null;
       if (s.includes(',') && s.includes('.')) {
-        // Es. 1.249,90 -> 1249.90 oppure 1,249.90 -> 1249.90
         if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
           s = s.replace(/\./g, '').replace(',', '.');
         } else {
@@ -1559,6 +1666,11 @@
       return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(n);
     }
 
+    function truncateDisplayUrl(url, maxLen = 46) {
+      if (!url) return '—';
+      return url.length > maxLen ? url.slice(0, maxLen) + '…' : url;
+    }
+
     /* ==========================================================================
        2. CONSTANTS, ICONS (INLINE SVG) & STATE
        ========================================================================== */
@@ -1566,14 +1678,14 @@
     const SETTINGS_KEY = 'packflow_settings_v1';
 
     const STATUS_META = {
-      ordered:            { label: 'Ordinato',          badge: 'badge-ordered' },
-      in_transit:         { label: 'In transito',       badge: 'badge-in_transit' },
-      out_for_delivery:   { label: 'In consegna',       badge: 'badge-out_for_delivery' },
-      in_pickup:          { label: 'In ritiro Locker',  badge: 'badge-in_pickup' },
-      delivered:          { label: 'Consegnato',        badge: 'badge-delivered' },
-      return_in_progress: { label: 'Reso in corso',     badge: 'badge-return_in_progress' },
-      refunded:           { label: 'Rimborsato',        badge: 'badge-refunded' },
-      archived:           { label: 'Archiviato',        badge: 'badge-archived' }
+      ordered:            { label: 'Ordinato',          badge: 'badge-ordered',            next: 'in_transit' },
+      in_transit:         { label: 'In transito',       badge: 'badge-in_transit',         next: 'out_for_delivery' },
+      out_for_delivery:   { label: 'In consegna',       badge: 'badge-out_for_delivery',   next: 'delivered' },
+      in_pickup:          { label: 'In ritiro Locker',  badge: 'badge-in_pickup',          next: 'delivered' },
+      delivered:          { label: 'Consegnato',        badge: 'badge-delivered',          next: 'archived' },
+      return_in_progress: { label: 'Reso in corso',     badge: 'badge-return_in_progress', next: 'refunded' },
+      refunded:           { label: 'Rimborsato',        badge: 'badge-refunded',           next: 'archived' },
+      archived:           { label: 'Archiviato',        badge: 'badge-archived',           next: null }
     };
 
     const CARRIERS = ['Amazon', 'Poste/SDA', 'BRT', 'GLS', 'DHL', 'UPS', 'InPost', 'FedEx', 'Altro'];
@@ -1589,6 +1701,10 @@
       plus: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
       search: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
       truck: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`,
+      globe: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
+      chevronDown: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`,
+      check: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+      arrowRight: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`,
       copy: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
       calendar: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`,
       alert: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
@@ -1619,7 +1735,7 @@
     };
 
     /* ==========================================================================
-       3. SECURITY, STORAGE, TOAST & CLIPBOARD
+       3. SECURITY, STORAGE, NETWORK, TOAST & CLIPBOARD
        ========================================================================== */
     function escapeHtml(str) {
       if (str === null || str === undefined) return '';
@@ -1654,27 +1770,51 @@
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           await navigator.clipboard.writeText(text);
-          showToast(successMsg, 'success');
+          if (successMsg) showToast(successMsg, 'success');
           return true;
         }
       } catch (_) {}
       try {
         const ta = document.createElement('textarea');
         ta.value = text;
+        ta.readOnly = true;
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
         ta.focus();
         ta.select();
+        ta.setSelectionRange(0, text.length);
         const ok = document.execCommand('copy');
         ta.remove();
         if (ok) {
-          showToast(successMsg, 'success');
+          if (successMsg) showToast(successMsg, 'success');
           return true;
         }
       } catch (_) {}
-      showToast('Impossibile copiare automaticamente', 'error');
+      if (successMsg) showToast('Impossibile copiare automaticamente', 'error');
       return false;
+    }
+
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 45000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function formatGeminiFetchError(err) {
+      if (!err) return 'Errore imprevisto durante la richiesta AI.';
+      if (err.name === 'AbortError') {
+        return 'La richiesta a Gemini ha impiegato troppo tempo (timeout). Verifica la connessione o disattiva VPN/AdBlocker e riprova.';
+      }
+      const msg = String(err.message || '');
+      if (/load failed|failed to fetch|networkerror|network request failed/i.test(msg)) {
+        return 'Connessione a Google Gemini bloccata o interrotta (Load failed). Verifica di non avere AdBlocker, VPN o Relay privato attivi, resta sull\'app durante l\'analisi e controlla la rete.';
+      }
+      return msg || 'Errore durante la comunicazione con Gemini.';
     }
 
     function loadStorage() {
@@ -1684,6 +1824,7 @@
           const parsedSet = JSON.parse(rawSet);
           if (parsedSet && typeof parsedSet === 'object') {
             state.settings = { ...state.settings, ...parsedSet };
+            state.settings.apiKey = sanitizeApiKey(state.settings.apiKey);
           }
         }
       } catch (e) {
@@ -1713,6 +1854,7 @@
 
     function saveSettings() {
       try {
+        state.settings.apiKey = sanitizeApiKey(state.settings.apiKey);
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
       } catch (e) {
         showToast('Errore salvataggio impostazioni.', 'error');
@@ -1730,7 +1872,7 @@
     }
 
     /* ==========================================================================
-       4. BUSINESS RULES: CARRIERS, DERIVED DATES, NORMALIZATION, ICS
+       4. BUSINESS RULES: CARRIERS, TRACKING URLS, DERIVED DATES, NORMALIZATION
        ========================================================================== */
     function getExistingCategories() {
       const set = new Set();
@@ -1756,17 +1898,29 @@
       return CARRIERS.includes(name.trim()) ? name.trim() : null;
     }
 
+    function isCarrierOnlyStoreName(name) {
+      if (!name || typeof name !== 'string') return false;
+      const n = name.trim().toLowerCase();
+      return /^(gls|gls\s+italia|brt|bartolini|poste|poste\s+italiane|sda|dhl|ups|inpost|inpost\s+italia|fedex|corriere|spedizione|store|e-commerce)$/.test(n);
+    }
+
+    function isGenericProductTitle(title) {
+      if (!title || typeof title !== 'string') return true;
+      const t = title.trim().toLowerCase();
+      return /^(pacco|pacco\s+in\s+arrivo|spedizione|ordine|ordine\s+senza\s+titolo|aggiornamento\s+spedizione|spedizione\s+(gls|brt|inpost|poste|sda|dhl|ups|fedex|corriere).*)$/.test(t);
+    }
+
     function detectCarrier(carrierName, trackingCode, store) {
       const normName = normalizeCarrierName(carrierName);
       if (normName && normName !== 'Altro') return normName;
 
-      const c = (trackingCode || '').trim().toUpperCase().replace(/\s+/g, '');
+      const c = cleanTrackingCode(trackingCode).toUpperCase();
       if (c) {
         if (/^1Z[A-Z0-9]{16}$/.test(c)) return 'UPS';
         if (/^(IT\d{10,}|TBA\d+)$/.test(c)) return 'Amazon';
         if (/^(\d{24}|INP[A-Z0-9]{8,})$/.test(c)) return 'InPost';
         if (/^((3P|5P|28|15|05)\d{9,13}|[A-Z]{2}\d{9}IT)$/.test(c)) return 'Poste/SDA';
-        if (/^[A-Z]{2}\d{9}$/.test(c)) return 'GLS';
+        if (/^[A-Z][A-Z0-9]\d{6,9}$/.test(c)) return 'GLS';
         if (/^(JD\d{10,}|\d{10})$/.test(c)) return 'DHL';
         if (/^0\d{11,18}$/.test(c)) return 'BRT';
         if (/^\d{12}$|^\d{15}$/.test(c)) return 'FedEx';
@@ -1777,28 +1931,97 @@
       return normName || null;
     }
 
-    function buildTrackingUrl(order) {
+    function buildParcelsAppUrl(order) {
+      const rawCode = cleanTrackingCode(order.trackingCode);
+      if (!rawCode) return null;
+      return `https://parcelsapp.com/it/tracking/${encodeURIComponent(rawCode)}`;
+    }
+
+    /**
+     * Costruisce le informazioni del link tracking principale:
+     * 1. Priorità assoluta al link diretto estratto dall'email o salvato manualmente (trackingUrl)
+     * 2. Link aggiornato del corriere specifico con pulizia automatica degli spazi
+     * 3. Fallback universale ParcelsApp
+     */
+    function buildTrackingInfo(order) {
+      const directUrl = sanitizeHttpUrl(order.trackingUrl);
+      if (directUrl) {
+        return {
+          url: directUrl,
+          isDirect: true,
+          isUniversal: /parcelsapp\.com/i.test(directUrl)
+        };
+      }
+
       const carrier = detectCarrier(order.carrier, order.trackingCode, order.store);
-      const rawCode = (order.trackingCode || '').trim();
+      const rawCode = cleanTrackingCode(order.trackingCode);
       const rawOrder = (order.orderNumber || '').trim();
       const code = encodeURIComponent(rawCode);
       const orderOrCode = encodeURIComponent(rawOrder || rawCode);
 
       if (carrier === 'Amazon') {
         if (!orderOrCode) return null;
-        return `https://www.amazon.it/gp/your-account/order-history?search=${orderOrCode}`;
+        return {
+          url: `https://www.amazon.it/gp/your-account/order-history?search=${orderOrCode}`,
+          isDirect: false,
+          isUniversal: false
+        };
       }
       if (!rawCode) return null;
 
       switch (carrier) {
-        case 'Poste/SDA': return `https://www.poste.it/cerca/index.html#/risultati-spedizioni/${code}`;
-        case 'BRT': return `https://services.brt.it/it/tracking?sp=${code}`;
-        case 'GLS': return `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&numero_spedizione=${code}`;
-        case 'DHL': return `https://www.dhl.com/it-it/home/tracking.html?tracking-id=${code}`;
-        case 'UPS': return `https://www.ups.com/track?loc=it_IT&tracknum=${code}`;
-        case 'InPost': return `https://inpost.it/trova-il-tuo-pacco?number=${code}`;
-        case 'FedEx': return `https://www.fedex.com/fedextrack/?trknbr=${code}`;
-        default: return `https://parcelsapp.com/it/tracking/${code}`;
+        case 'Poste/SDA': {
+          const posteCode = encodeURIComponent(rawCode.replace(/-/g, ''));
+          return {
+            url: `https://www.poste.it/cerca/index.html#/risultati-spedizioni/${posteCode}`,
+            isDirect: false,
+            isUniversal: false
+          };
+        }
+        case 'BRT':
+          return {
+            url: `https://services.brt.it/it/tracking?OP=N&CD=${code}`,
+            isDirect: false,
+            isUniversal: false
+          };
+        case 'GLS': {
+          const glsType = /^\d{11}$/.test(rawCode) ? 'INT' : 'NAT';
+          return {
+            url: `https://gls-group.com/IT/it/servizi-online/ricerca-spedizioni?type=${glsType}&match=${code}`,
+            isDirect: false,
+            isUniversal: false
+          };
+        }
+        case 'DHL':
+          return {
+            url: `https://www.dhl.com/it-it/home/tracking.html?tracking-id=${code}`,
+            isDirect: false,
+            isUniversal: false
+          };
+        case 'UPS':
+          return {
+            url: `https://www.ups.com/track?loc=it_IT&tracknum=${code}`,
+            isDirect: false,
+            isUniversal: false
+          };
+        case 'InPost':
+          return {
+            url: `https://inpost.it/trova-il-tuo-pacco?number=${code}`,
+            isDirect: false,
+            isUniversal: false
+          };
+        case 'FedEx':
+          return {
+            url: `https://www.fedex.com/fedextrack/?trknbr=${code}`,
+            isDirect: false,
+            isUniversal: false
+          };
+        default:
+          return {
+            url: `https://parcelsapp.com/it/tracking/${code}`,
+            isDirect: false,
+            isUniversal: true
+          };
       }
     }
 
@@ -1816,10 +2039,6 @@
       return Number(state.settings.defaultPickupDays) || 10;
     }
 
-    /**
-     * Sincronizza le date derivate (scadenza Locker, finestra reso, scadenza garanzia).
-     * Garantisce il calcolo della garanzia anche quando abilitata su un ordine già consegnato.
-     */
     function syncOrderDerivedDates(order, statusChanged = false) {
       const today = todayISO();
       if (!order.pickup) order.pickup = { locationName: null, address: null, pinCode: null, hours: null, arrivedDate: null, deadlineDate: null };
@@ -1835,9 +2054,7 @@
         if (!order.deliveredDate) order.deliveredDate = today;
         const win = getDefaultReturnDays(order.store);
         order.returnPolicy.windowDays = win;
-        if (!order.returnPolicy.deadlineDate && statusChanged) {
-          order.returnPolicy.deadlineDate = addDaysISO(order.deliveredDate, win);
-        } else if (!order.returnPolicy.deadlineDate) {
+        if (!order.returnPolicy.deadlineDate) {
           order.returnPolicy.deadlineDate = addDaysISO(order.deliveredDate, win);
         }
         if (order.warranty.enabled && !order.warranty.expiryDate) {
@@ -1858,7 +2075,7 @@
       const now = new Date().toISOString();
       const store = (raw && raw.store ? String(raw.store) : 'Store').trim() || 'Store';
       const winDays = Number(raw?.returnPolicy?.windowDays) || getDefaultReturnDays(store);
-      const trackingCode = raw?.trackingCode ? String(raw.trackingCode).trim() : null;
+      const trackingCode = raw?.trackingCode ? cleanTrackingCode(String(raw.trackingCode)) : null;
 
       return {
         id: raw?.id ? String(raw.id) : generateId(),
@@ -1869,7 +2086,8 @@
         category: (raw?.category && String(raw.category).trim()) ? String(raw.category).trim() : 'Altro',
         status: STATUS_META[raw?.status] ? raw.status : 'ordered',
         carrier: detectCarrier(raw?.carrier, trackingCode, store),
-        trackingCode,
+        trackingCode: trackingCode || null,
+        trackingUrl: sanitizeHttpUrl(raw?.trackingUrl),
         orderDate: sanitizeISODate(raw?.orderDate),
         estimatedDeliveryDate: sanitizeISODate(raw?.estimatedDeliveryDate),
         deliveredDate: sanitizeISODate(raw?.deliveredDate),
@@ -1906,7 +2124,6 @@
       document.body.appendChild(a);
       a.click();
       a.remove();
-      // Revoca ritardata per compatibilità iOS Safari / WebKit
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     }
 
@@ -2088,10 +2305,10 @@
        6. NAVIGATION & RENDERING SHELL
        ========================================================================== */
     const TABS = [
-      { id: 'spedizioni', label: 'Spedizioni', icon: 'box' },
-      { id: 'scadenze',   label: 'Scadenze',   icon: 'clock' },
-      { id: 'spese',      label: 'Spese',      icon: 'wallet' },
-      { id: 'garanzie',   label: 'Garanzie',   icon: 'shield' },
+      { id: 'spedizioni',   label: 'Spedizioni',   icon: 'box' },
+      { id: 'scadenze',     label: 'Scadenze',     icon: 'clock' },
+      { id: 'spese',        label: 'Spese',        icon: 'wallet' },
+      { id: 'garanzie',     label: 'Garanzie',     icon: 'shield' },
       { id: 'impostazioni', label: 'Impostazioni', icon: 'settings' }
     ];
 
@@ -2143,34 +2360,34 @@
           view.innerHTML = renderShipmentsShell();
           if (state.orders.length > 0) renderShipmentsResults();
           break;
-        case 'scadenze':   view.innerHTML = renderDeadlinesView(); break;
-        case 'spese':      view.innerHTML = renderExpensesView(); break;
-        case 'garanzie':   view.innerHTML = renderWarrantiesView(); break;
+        case 'scadenze':     view.innerHTML = renderDeadlinesView(); break;
+        case 'spese':        view.innerHTML = renderExpensesView(); break;
+        case 'garanzie':     view.innerHTML = renderWarrantiesView(); break;
         case 'impostazioni': view.innerHTML = renderSettingsView(); break;
       }
       bindViewEvents();
     }
 
     /* ==========================================================================
-       7. VIEW: SPEDIZIONI (FIX RICERCA SENZA DISTRUZIONE DEL DOM)
+       7. VIEW: SPEDIZIONI (RICERCA FLUIDA + BADGE CLICCABILE + TRACKING AVANZATO)
        ========================================================================== */
     const SHIPMENT_FILTERS = [
-      { id: 'active', label: 'Attivi' },
-      { id: 'today', label: 'In consegna oggi' },
+      { id: 'active',    label: 'Attivi' },
+      { id: 'today',     label: 'In consegna oggi' },
       { id: 'in_pickup', label: 'In ritiro' },
       { id: 'delivered', label: 'Consegnati' },
-      { id: 'returns', label: 'Resi/Rimborsi' },
-      { id: 'all', label: 'Tutti' }
+      { id: 'returns',   label: 'Resi/Rimborsi' },
+      { id: 'all',       label: 'Tutti' }
     ];
 
     function matchesFilter(order, filter) {
       const today = todayISO();
       switch (filter) {
-        case 'active': return ['ordered', 'in_transit', 'out_for_delivery', 'in_pickup', 'return_in_progress'].includes(order.status);
-        case 'today': return order.status === 'out_for_delivery' || (order.estimatedDeliveryDate === today && !['delivered', 'refunded', 'archived'].includes(order.status));
+        case 'active':    return ['ordered', 'in_transit', 'out_for_delivery', 'in_pickup', 'return_in_progress'].includes(order.status);
+        case 'today':     return order.status === 'out_for_delivery' || (order.estimatedDeliveryDate === today && !['delivered', 'refunded', 'archived'].includes(order.status));
         case 'in_pickup': return order.status === 'in_pickup';
         case 'delivered': return order.status === 'delivered';
-        case 'returns': return ['return_in_progress', 'refunded'].includes(order.status);
+        case 'returns':   return ['return_in_progress', 'refunded'].includes(order.status);
         case 'all': default: return true;
       }
     }
@@ -2231,7 +2448,11 @@
 
     function renderOrderCard(o) {
       const st = STATUS_META[o.status] || STATUS_META.ordered;
-      const trackUrl = buildTrackingUrl(o);
+      const trackInfo = buildTrackingInfo(o);
+      const parcelsUrl = buildParcelsAppUrl(o);
+      const showUniversalBtn = Boolean(parcelsUrl && (!trackInfo || !trackInfo.isUniversal));
+      const cleanCode = cleanTrackingCode(o.trackingCode);
+
       const icsType = o.status === 'in_pickup' && o.pickup?.deadlineDate ? 'pickup'
         : (o.status === 'delivered' && o.returnPolicy?.deadlineDate ? 'return'
         : (o.warranty?.enabled && o.warranty?.expiryDate ? 'warranty' : null));
@@ -2252,10 +2473,6 @@
         `;
       }
 
-      const statusOptions = Object.entries(STATUS_META)
-        .map(([k, v]) => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${v.label}</option>`)
-        .join('');
-
       return `
         <article class="card">
           <div class="card-header">
@@ -2263,7 +2480,10 @@
               <div class="store-meta">
                 <span class="store-name">${escapeHtml(o.store)}</span>
                 <span class="cat-tag">${escapeHtml(o.category || 'Altro')}</span>
-                <span class="badge ${st.badge}">${st.label}</span>
+                <button type="button" class="badge badge-clickable ${st.badge}" data-status-badge="${escapeHtml(o.id)}" title="Tocca per cambiare stato" aria-label="Stato: ${st.label}. Tocca per cambiare">
+                  <span>${st.label}</span>
+                  ${ICONS.chevronDown}
+                </button>
               </div>
               <h3 class="order-title">${escapeHtml(o.title)}</h3>
             </div>
@@ -2272,7 +2492,7 @@
 
           <div class="card-info-row">
             ${o.carrier ? `<span class="info-chip">${ICONS.truck} ${escapeHtml(o.carrier)}</span>` : ''}
-            ${o.trackingCode ? `<span class="info-chip" style="font-family:monospace; font-size:12px;">#${escapeHtml(o.trackingCode)}</span>` : ''}
+            ${cleanCode ? `<button type="button" class="info-chip tracking-chip" data-copy-tracking="${escapeHtml(cleanCode)}" title="Copia codice tracking">#${escapeHtml(cleanCode)} ${ICONS.copy}</button>` : ''}
             ${o.deliveredDate ? `<span class="info-chip">Consegnato: ${formatDateIT(o.deliveredDate)}</span>`
               : (o.estimatedDeliveryDate ? `<span class="info-chip">Previsto: ${formatDateIT(o.estimatedDeliveryDate)}</span>` : '')}
           </div>
@@ -2280,10 +2500,8 @@
           ${lockerHtml}
 
           <div class="card-actions">
-            <select class="status-select" data-quick-status="${escapeHtml(o.id)}" aria-label="Cambia stato">
-              ${statusOptions}
-            </select>
-            ${trackUrl ? `<button class="action-chip-btn primary" data-track-id="${escapeHtml(o.id)}">${ICONS.truck} Traccia</button>` : ''}
+            ${trackInfo ? `<button class="action-chip-btn primary" data-track-id="${escapeHtml(o.id)}" title="${trackInfo.isDirect ? 'Apre il link diretto salvato dall\'email e copia il codice' : 'Apre il sito del corriere e copia il codice'}">${ICONS.truck} Traccia</button>` : ''}
+            ${showUniversalBtn ? `<button class="action-chip-btn" data-universal-id="${escapeHtml(o.id)}" title="Apri su ParcelsApp (piano B) e copia il codice">${ICONS.globe} Universale</button>` : ''}
             ${icsType ? `<button class="action-chip-btn" data-ics-id="${escapeHtml(o.id)}" data-ics-type="${icsType}">${ICONS.calendar} .ics</button>` : ''}
             <button class="action-chip-btn" data-claim-id="${escapeHtml(o.id)}">${ICONS.alert} Reclamo</button>
             <button class="action-chip-btn" data-edit-id="${escapeHtml(o.id)}">${ICONS.edit} Modifica</button>
@@ -2291,6 +2509,54 @@
           </div>
         </article>
       `;
+    }
+
+    function openStatusPickerModal(orderId) {
+      const order = state.orders.find(o => o.id === orderId);
+      if (!order) return;
+
+      const currentMeta = STATUS_META[order.status] || STATUS_META.ordered;
+      const nextStatusKey = currentMeta.next;
+      const nextMeta = nextStatusKey ? STATUS_META[nextStatusKey] : null;
+
+      document.getElementById('modal-status-title').textContent = `Stato — ${order.title}`;
+
+      const body = document.getElementById('status-picker-body');
+      body.innerHTML = `
+        ${nextMeta ? `
+          <div class="status-next-box">
+            <span class="status-next-label">Avanzamento rapido</span>
+            <button type="button" class="btn btn-primary" data-pick-status="${nextStatusKey}" style="width:100%;">
+              <span>Passa a: ${nextMeta.label}</span>
+              ${ICONS.arrowRight}
+            </button>
+          </div>
+        ` : ''}
+        <div class="status-next-label">Oppure scegli qualsiasi stato</div>
+        <div class="status-grid">
+          ${Object.entries(STATUS_META).map(([key, meta]) => `
+            <button type="button" class="status-option-btn ${order.status === key ? 'current' : ''}" data-pick-status="${key}">
+              <span class="badge ${meta.badge}">${meta.label}</span>
+              ${order.status === key ? ICONS.check : ''}
+            </button>
+          `).join('')}
+        </div>
+      `;
+
+      body.querySelectorAll('[data-pick-status]').forEach(btn => {
+        btn.onclick = () => {
+          const newStatus = btn.dataset.pickStatus;
+          applyStatusAutoRules(order, newStatus);
+          saveOrders();
+          closeModal('modal-status');
+          renderNavigation();
+          if (state.tab === 'spedizioni') renderShipmentsResults();
+          else render();
+          showToast(`Stato aggiornato: ${STATUS_META[newStatus].label}`, 'success');
+        };
+      });
+
+      openModal('modal-status');
     }
 
     /* ==========================================================================
@@ -2530,15 +2796,17 @@
         ? state.detectedModels
         : [state.settings.model || 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
       const uniqueModels = Array.from(new Set(modelOptions));
+      const keySuspicious = Boolean(state.settings.apiKey && !state.settings.apiKey.startsWith('AIza'));
 
       return `
         <section class="settings-card">
           <h3>${ICONS.sparkle} Google Gemini API (Piano Gratuito)</h3>
           <p class="help-text">La tua API Key viene salvata <strong>esclusivamente in localStorage</strong> sul tuo dispositivo e inviata solo direttamente a Google Gemini durante l'analisi.</p>
+          ${keySuspicious ? `<div class="alert-box warn">Attenzione: la chiave salvata non inizia con <strong>AIza</strong>. Assicurati di aver incollato la chiave copiata da Google AI Studio e non un suggerimento automatico della tastiera.</div>` : ''}
           <div class="field">
             <label for="set-apikey">Gemini API Key</label>
             <div class="input-group">
-              <input type="password" id="set-apikey" class="input" value="${escapeHtml(state.settings.apiKey)}" placeholder="AIzaSy...">
+              <input type="password" id="set-apikey" class="input" value="${escapeHtml(state.settings.apiKey)}" placeholder="AIzaSy..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
               <button type="button" class="btn btn-secondary" id="btn-toggle-key">Mostra</button>
             </div>
           </div>
@@ -2554,7 +2822,7 @@
             </div>
             <div class="field">
               <label for="set-model-manual">Model ID manuale</label>
-              <input type="text" id="set-model-manual" class="input" value="${escapeHtml(state.settings.model)}" placeholder="gemini-2.5-flash">
+              <input type="text" id="set-model-manual" class="input" value="${escapeHtml(state.settings.model)}" placeholder="gemini-2.5-flash" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
             </div>
           </div>
           <div>
@@ -2598,27 +2866,27 @@
         </section>
 
         <section class="settings-card">
-          <h3>Configura Comando Rapido iPhone (iOS Shortcuts)</h3>
-          ${isLocalPreview ? `<div class="alert-box warn">Nota: stai aprendo l'app da file locale o anteprima. Per usare Comandi Rapidi iPhone pubblica questo file su un hosting statico HTTPS (es. GitHub Pages, Netlify o Cloudflare Pages).</div>` : ''}
-          <ol class="help-text" style="padding-left:18px; margin:0; display:flex; flex-direction:column; gap:4px;">
-            <li>Apri l'app <strong>Comandi Rapidi</strong> su iPhone e crea un nuovo comando attivando <em>"Mostra nel foglio di condivisione"</em> (accetta Testo).</li>
-            <li>Aggiungi l'azione <strong>Codifica URL</strong> applicata a <em>Input comando rapido</em>.</li>
-            <li>Aggiungi l'azione <strong>Apri URL</strong> incollando l'indirizzo qui sotto seguito dal risultato di Codifica URL.</li>
-          </ol>
-          <div class="code-box">${escapeHtml(baseUrl)}?importText=</div>
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-soft btn-sm" data-copy-text="${escapeHtml(baseUrl + '?importText=')}">Copia URL Importa Testo</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-copy-text="${escapeHtml(baseUrl + '?action=paste')}">Copia URL Apri Incolla</button>
-          </div>
-        </section>
-
-        <section class="settings-card">
           <h3>Modalità Dati Demo</h3>
           <p class="help-text">Popola rapidamente 5 ordini realistici (Locker in scadenza, BRT in transito, reso Zalando, garanzia 24 mesi e rimborso) per testare tutte le viste.</p>
           <div style="display:flex; flex-wrap:wrap; gap:10px;">
             <button type="button" class="btn btn-soft" id="btn-load-demo">Carica ordini demo (5)</button>
             <button type="button" class="btn btn-danger" id="btn-remove-demo">Rimuovi ordini demo</button>
           </div>
+        </section>
+
+        <section class="settings-card">
+          <details>
+            <summary style="font-weight:700; font-size:15px; cursor:pointer;">Opzionale: URL per Comandi Rapidi iPhone (Safari)</summary>
+            <div style="display:flex; flex-direction:column; gap:10px; margin-top:12px;">
+              ${isLocalPreview ? `<div class="alert-box warn">Nota: stai aprendo l'app da file locale o anteprima. Pubblica questo file su un hosting HTTPS (es. GitHub Pages) per usare link esterni.</div>` : ''}
+              <p class="help-text">Utile solo se scegli di usare MieiPacchi direttamente da Safari anziché dall'icona Home.</p>
+              <div class="code-box">${escapeHtml(baseUrl)}#?importText=</div>
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <button type="button" class="btn btn-soft btn-sm" data-copy-text="${escapeHtml(baseUrl + '#?importText=')}">Copia URL Importa Testo</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-copy-text="${escapeHtml(baseUrl + '#?action=paste')}">Copia URL Apri Incolla</button>
+              </div>
+            </div>
+          </details>
         </section>
       `;
     }
@@ -2675,6 +2943,7 @@
         document.getElementById('f-orderNumber').value = order.orderNumber || '';
         document.getElementById('f-carrier').value = order.carrier || '';
         document.getElementById('f-trackingCode').value = order.trackingCode || '';
+        document.getElementById('f-trackingUrl').value = order.trackingUrl || '';
         document.getElementById('f-orderDate').value = order.orderDate || '';
         document.getElementById('f-estimatedDeliveryDate').value = order.estimatedDeliveryDate || '';
         document.getElementById('f-deliveredDate').value = order.deliveredDate || '';
@@ -2717,6 +2986,7 @@
         orderNumber: document.getElementById('f-orderNumber').value,
         carrier: document.getElementById('f-carrier').value || null,
         trackingCode: document.getElementById('f-trackingCode').value,
+        trackingUrl: document.getElementById('f-trackingUrl').value || null,
         orderDate: document.getElementById('f-orderDate').value || null,
         estimatedDeliveryDate: document.getElementById('f-estimatedDeliveryDate').value || null,
         deliveredDate: document.getElementById('f-deliveredDate').value || null,
@@ -2760,10 +3030,10 @@
        13. ASSISTENTE RECLAMI (OFFLINE + AI REFINE)
        ========================================================================== */
     const CLAIM_SCENARIOS = [
-      { id: 'late', label: 'Pacco in ritardo' },
+      { id: 'late',    label: 'Pacco in ritardo' },
       { id: 'damaged', label: 'Danneggiato / Mancante' },
-      { id: 'refund', label: 'Rimborso non ricevuto' },
-      { id: 'locker', label: 'Problema Locker' }
+      { id: 'refund',  label: 'Rimborso non ricevuto' },
+      { id: 'locker',  label: 'Problema Locker' }
     ];
 
     function generateClaimTemplate(o, scenario) {
@@ -2827,8 +3097,8 @@
       try {
         const currentText = document.getElementById('claim-textarea').value;
         const prompt = `Rifinisci questo messaggio di reclamo in italiano formale, chiaro e incisivo. Integra se utili queste note dell'utente: "${order.notes || 'nessuna'}". Restituisci solo il testo finale del messaggio senza commenti.\n\nTesto attuale:\n${currentText}`;
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(state.settings.model)}:generateContent?key=${encodeURIComponent(state.settings.apiKey)}`;
-        const res = await fetch(url, {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(state.settings.model)}:generateContent?key=${encodeURIComponent(sanitizeApiKey(state.settings.apiKey))}`;
+        const res = await fetchWithTimeout(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
@@ -2842,7 +3112,7 @@
         document.getElementById('claim-textarea').value = text.trim();
         showToast('Testo rifinito con AI', 'success');
       } catch (err) {
-        errBox.textContent = err.message || 'Errore durante la rifinitura AI.';
+        errBox.textContent = formatGeminiFetchError(err);
         errBox.classList.remove('hidden');
       } finally {
         btn.disabled = false;
@@ -2851,7 +3121,7 @@
     });
 
     /* ==========================================================================
-       14. AI PIPELINE: SMART IMPORT (ZERO-TYPING)
+       14. AI PIPELINE: SMART IMPORT (ZERO-TYPING + DEDUPLICA DETERMINISTICA)
        ========================================================================== */
     function mapGeminiHttpError(status) {
       if (status === 400 || status === 401 || status === 403) {
@@ -2916,7 +3186,6 @@
             canvas.width = width;
             canvas.height = height;
             const ctx = canvas.getContext('2d');
-            // Sfondo bianco per evitare fondi neri su PNG con trasparenza
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, width, height);
             ctx.drawImage(img, 0, 0, width, height);
@@ -2978,18 +3247,123 @@
         }
         throw new Error('Clipboard vuota o bloccata');
       } catch (_) {
-        hint.textContent = 'Su iOS Safari incolla il testo nel riquadro qui sotto (tocca e scegli "Incolla"), poi premi "Analizza con AI".';
+        hint.textContent = 'Su iOS incolla il testo nel riquadro qui sotto (tocca e scegli "Incolla"), poi premi "Analizza con AI".';
         hint.classList.remove('hidden');
         document.getElementById('smart-textarea').focus();
       }
     });
+
+    /**
+     * Deduplica deterministica locale:
+     * Anche se Gemini non riconosce un duplicato, controlla sempre corrispondenze esatte
+     * su trackingCode e orderNumber (ignorando spazi, trattini e maiuscole/minuscole).
+     */
+    function resolveSmartMatch(parsed) {
+      const ex = parsed.extracted || {};
+
+      if (parsed.action === 'update' && parsed.matchedOrderId) {
+        const aiMatch = state.orders.find(o => o.id === parsed.matchedOrderId);
+        if (aiMatch) return parsed;
+      }
+
+      const normTrack = normalizeMatchCode(ex.trackingCode);
+      const normOrd = normalizeMatchCode(ex.orderNumber);
+
+      if (normTrack && normTrack.length >= 6) {
+        const trackMatch = state.orders.find(o => normalizeMatchCode(o.trackingCode) === normTrack);
+        if (trackMatch) {
+          parsed.action = 'update';
+          parsed.matchedOrderId = trackMatch.id;
+          parsed.matchReason = `Corrispondenza esatta sul codice tracking (${cleanTrackingCode(ex.trackingCode)})`;
+          parsed.confidence = 'high';
+          return parsed;
+        }
+      }
+
+      if (normOrd && normOrd.length >= 5) {
+        const ordMatch = state.orders.find(o => normalizeMatchCode(o.orderNumber) === normOrd);
+        if (ordMatch) {
+          parsed.action = 'update';
+          parsed.matchedOrderId = ordMatch.id;
+          parsed.matchReason = `Corrispondenza esatta sul numero ordine (${String(ex.orderNumber).trim()})`;
+          parsed.confidence = 'high';
+          return parsed;
+        }
+      }
+
+      return parsed;
+    }
+
+    /**
+     * Calcola in modo coerente i nuovi campi da applicare a un ordine esistente,
+     * proteggendo store, prodotto e categoria originali dagli aggiornamenti del solo corriere.
+     */
+    function computeSmartUpdatePlan(existing, ex) {
+      const strOrNull = v => (v !== null && v !== undefined && String(v).trim() !== '') ? String(v).trim() : null;
+
+      let nextStore = strOrNull(ex.store);
+      if (nextStore && isCarrierOnlyStoreName(nextStore) && existing.store && !isCarrierOnlyStoreName(existing.store)) {
+        nextStore = null;
+      }
+
+      let nextTitle = strOrNull(ex.title);
+      if (nextTitle && isGenericProductTitle(nextTitle) && existing.title && !isGenericProductTitle(existing.title)) {
+        nextTitle = null;
+      }
+
+      let nextCategory = strOrNull(ex.category);
+      if (nextCategory && nextCategory.toLowerCase() === 'altro' && existing.category && existing.category.toLowerCase() !== 'altro') {
+        nextCategory = null;
+      }
+
+      const nextTrackingCode = ex.trackingCode ? cleanTrackingCode(String(ex.trackingCode)) : null;
+      const nextTrackingUrl = sanitizeHttpUrl(ex.trackingUrl);
+      const nextOrderNumber = strOrNull(ex.orderNumber);
+      const nextAmount = parseAmount(ex.amount);
+      const nextStatus = (ex.status && STATUS_META[ex.status]) ? ex.status : null;
+      const nextCarrier = detectCarrier(strOrNull(ex.carrier) || existing.carrier, nextTrackingCode || existing.trackingCode, nextStore || existing.store);
+
+      const nextOrderDate = sanitizeISODate(ex.orderDate);
+      const nextEstDate = sanitizeISODate(ex.estimatedDeliveryDate);
+      const nextDelDate = sanitizeISODate(ex.deliveredDate);
+
+      const nextPickupLocation = strOrNull(ex.pickupLocationName);
+      const nextPickupAddress = strOrNull(ex.pickupAddress);
+      const nextPickupPin = strOrNull(ex.pickupPin);
+      const nextPickupHours = strOrNull(ex.pickupHours);
+      const nextWarranty = ex.hasWarranty === true && !existing.warranty?.enabled;
+      const rawNotes = strOrNull(ex.notes);
+      const nextNotes = (rawNotes && (!existing.notes || !existing.notes.includes(rawNotes))) ? rawNotes : null;
+
+      return {
+        store: nextStore,
+        title: nextTitle,
+        orderNumber: nextOrderNumber,
+        amount: nextAmount,
+        category: nextCategory,
+        status: nextStatus,
+        carrier: nextCarrier !== existing.carrier ? nextCarrier : null,
+        trackingCode: nextTrackingCode && nextTrackingCode !== existing.trackingCode ? nextTrackingCode : null,
+        trackingUrl: nextTrackingUrl && nextTrackingUrl !== existing.trackingUrl ? nextTrackingUrl : null,
+        orderDate: nextOrderDate && nextOrderDate !== existing.orderDate ? nextOrderDate : null,
+        estimatedDeliveryDate: nextEstDate && nextEstDate !== existing.estimatedDeliveryDate ? nextEstDate : null,
+        deliveredDate: nextDelDate && nextDelDate !== existing.deliveredDate ? nextDelDate : null,
+        pickupLocationName: nextPickupLocation && nextPickupLocation !== existing.pickup?.locationName ? nextPickupLocation : null,
+        pickupAddress: nextPickupAddress && nextPickupAddress !== existing.pickup?.address ? nextPickupAddress : null,
+        pickupPin: nextPickupPin && nextPickupPin !== existing.pickup?.pinCode ? nextPickupPin : null,
+        pickupHours: nextPickupHours && nextPickupHours !== existing.pickup?.hours ? nextPickupHours : null,
+        enableWarranty: nextWarranty,
+        notes: nextNotes
+      };
+    }
 
     async function runSmartAnalysis() {
       const text = document.getElementById('smart-textarea').value.trim();
       const errBox = document.getElementById('smart-error-box');
       errBox.classList.add('hidden');
 
-      if (!state.settings.apiKey) {
+      const apiKey = sanitizeApiKey(state.settings.apiKey);
+      if (!apiKey) {
         errBox.textContent = 'Configura prima la tua Google Gemini API Key nella sezione Impostazioni.';
         errBox.classList.remove('hidden');
         return;
@@ -3007,7 +3381,7 @@
       try {
         const activeIndex = state.orders
           .filter(o => !['archived', 'refunded'].includes(o.status))
-          .slice(0, 30)
+          .slice(0, 50)
           .map(o => ({
             id: o.id, store: o.store, title: o.title, orderNumber: o.orderNumber,
             trackingCode: o.trackingCode, status: o.status, amount: o.amount
@@ -3017,14 +3391,16 @@
 
         const systemPrompt = `Sei l'estrattore AI di MieiPacchi. Oggi è ${todayISO()}.
 Analizza il testo e/o l'immagine forniti (email ordine, SMS corriere, avviso Locker, conferma reso/rimborso).
-Ordini attivi esistenti: ${JSON.stringify(activeIndex)}
+Ordini esistenti: ${JSON.stringify(activeIndex)}
 Categorie già usate dall'utente (existingCategories): ${JSON.stringify(existingCategories)}
 
 REGOLE RIGOROSE:
-1. Se il contenuto si riferisce a un ordine già presente negli ordini attivi (match su orderNumber, trackingCode, o store+prodotto), imposta action="update" e matchedOrderId="<id>". Altrimenti action="create" e matchedOrderId=null.
-2. Deduci "category" (1-2 parole in italiano, es. Elettronica, Casa, Abbigliamento, Libri, Salute, Sport). Se una categoria in existingCategories è pertinente, riutilizzala ESATTAMENTE com'è. Usa null solo se impossibile capire cosa sia stato acquistato.
-3. Restituisci null per OGNI campo non esplicitamente presente. NON inventare mai codici, date o importi.
-4. Restituisci ESCLUSIVAMENTE questo JSON valido:
+1. Se il contenuto si riferisce a un ordine già presente negli ordini esistenti (match su trackingCode, orderNumber, o store+prodotto), imposta action="update" e matchedOrderId="<id>". Altrimenti action="create" e matchedOrderId=null.
+2. Se è un messaggio del solo corriere (es. InPost, GLS, BRT, Poste) che aggiorna lo stato di una spedizione senza indicare il negozio/prodotto, lascia store=null e title=null.
+3. Deduci "category" (1-2 parole in italiano, es. Elettronica, Casa, Abbigliamento, Libri, Salute, Sport). Se una categoria in existingCategories è pertinente, riutilizzala ESATTAMENTE com'è. Usa null se non deducibile.
+4. Se nel testo è presente un URL diretto per tracciare il pacco (es. link "Traccia il tuo pacco" del corriere o dello store), inseriscilo in "trackingUrl" (deve iniziare con http:// o https://). Ignora link generici di homepage, privacy, social o disiscrizione.
+5. Restituisci null per OGNI campo non esplicitamente presente. NON inventare mai codici, date, link o importi.
+6. Restituisci ESCLUSIVAMENTE questo JSON valido:
 {
   "action": "create | update",
   "matchedOrderId": "string | null",
@@ -3039,6 +3415,7 @@ REGOLE RIGOROSE:
     "status": "ordered | in_transit | out_for_delivery | in_pickup | delivered | return_in_progress | refunded | null",
     "carrier": "Amazon | Poste/SDA | BRT | GLS | DHL | UPS | InPost | FedEx | Altro | null",
     "trackingCode": "string | null",
+    "trackingUrl": "string | null",
     "orderDate": "YYYY-MM-DD | null",
     "estimatedDeliveryDate": "YYYY-MM-DD | null",
     "deliveredDate": "YYYY-MM-DD | null",
@@ -3056,8 +3433,8 @@ REGOLE RIGOROSE:
           parts.push({ inlineData: { mimeType: 'image/jpeg', data: state.smartImageBase64 } });
         }
 
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(state.settings.model)}:generateContent?key=${encodeURIComponent(state.settings.apiKey)}`;
-        const res = await fetch(url, {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(state.settings.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetchWithTimeout(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -3075,10 +3452,12 @@ REGOLE RIGOROSE:
         if (!parsed || typeof parsed !== 'object' || !parsed.extracted || typeof parsed.extracted !== 'object') {
           throw new Error('Risposta AI incompleta o malformata.');
         }
-        state.smartResult = parsed;
-        renderSmartReview(parsed);
+
+        const resolved = resolveSmartMatch(parsed);
+        state.smartResult = resolved;
+        renderSmartReview(resolved);
       } catch (err) {
-        errBox.textContent = err.message || 'Errore durante l\'analisi AI.';
+        errBox.textContent = formatGeminiFetchError(err);
         errBox.classList.remove('hidden');
         btn.disabled = false;
         btn.textContent = 'Analizza con AI';
@@ -3096,38 +3475,37 @@ REGOLE RIGOROSE:
       reviewEl.classList.remove('hidden');
 
       const confBadge = result.confidence === 'high' ? 'badge-green' : (result.confidence === 'medium' ? 'badge-amber' : 'badge-red');
-      const parsedAmt = parseAmount(ex.amount);
-      const cleanOrderDate = sanitizeISODate(ex.orderDate);
-      const cleanEstDate = sanitizeISODate(ex.estimatedDeliveryDate);
-      const cleanDelDate = sanitizeISODate(ex.deliveredDate);
 
       if (existing) {
+        const plan = computeSmartUpdatePlan(existing, ex);
         const changes = [];
-        const check = (label, oldVal, newVal) => {
-          if (newVal !== null && newVal !== undefined && newVal !== '' && String(oldVal || '') !== String(newVal)) {
+        const addChange = (label, oldVal, newVal) => {
+          if (newVal !== null && newVal !== undefined && String(newVal) !== '' && String(oldVal || '') !== String(newVal)) {
             changes.push({ label, oldVal: oldVal || '—', newVal });
           }
         };
-        check('Store', existing.store, ex.store);
-        check('Prodotto', existing.title, ex.title);
-        check('N. Ordine', existing.orderNumber, ex.orderNumber);
-        check('Importo', formatEur(existing.amount), parsedAmt !== null ? formatEur(parsedAmt) : null);
-        check('Categoria', existing.category, ex.category);
-        check('Stato', STATUS_META[existing.status]?.label, STATUS_META[ex.status]?.label);
-        check('Corriere', existing.carrier, normalizeCarrierName(ex.carrier) || ex.carrier);
-        check('Tracking', existing.trackingCode, ex.trackingCode);
-        check('Data ordine', formatDateIT(existing.orderDate), cleanOrderDate ? formatDateIT(cleanOrderDate) : null);
-        check('Consegna stimata', formatDateIT(existing.estimatedDeliveryDate), cleanEstDate ? formatDateIT(cleanEstDate) : null);
-        check('Consegnato il', formatDateIT(existing.deliveredDate), cleanDelDate ? formatDateIT(cleanDelDate) : null);
-        check('Locker', existing.pickup?.locationName, ex.pickupLocationName);
-        check('Indirizzo Locker', existing.pickup?.address, ex.pickupAddress);
-        check('PIN Locker', existing.pickup?.pinCode, ex.pickupPin);
-        check('Orari Locker', existing.pickup?.hours, ex.pickupHours);
-        if (ex.hasWarranty === true && !existing.warranty?.enabled) {
+
+        addChange('Store', existing.store, plan.store);
+        addChange('Prodotto', existing.title, plan.title);
+        addChange('N. Ordine', existing.orderNumber, plan.orderNumber);
+        addChange('Importo', formatEur(existing.amount), plan.amount !== null ? formatEur(plan.amount) : null);
+        addChange('Categoria', existing.category, plan.category);
+        addChange('Stato', STATUS_META[existing.status]?.label, plan.status ? STATUS_META[plan.status]?.label : null);
+        addChange('Corriere', existing.carrier, plan.carrier);
+        addChange('Tracking', existing.trackingCode, plan.trackingCode);
+        addChange('Link tracking', truncateDisplayUrl(existing.trackingUrl), plan.trackingUrl ? truncateDisplayUrl(plan.trackingUrl) : null);
+        addChange('Data ordine', formatDateIT(existing.orderDate), plan.orderDate ? formatDateIT(plan.orderDate) : null);
+        addChange('Consegna stimata', formatDateIT(existing.estimatedDeliveryDate), plan.estimatedDeliveryDate ? formatDateIT(plan.estimatedDeliveryDate) : null);
+        addChange('Consegnato il', formatDateIT(existing.deliveredDate), plan.deliveredDate ? formatDateIT(plan.deliveredDate) : null);
+        addChange('Locker', existing.pickup?.locationName, plan.pickupLocationName);
+        addChange('Indirizzo Locker', existing.pickup?.address, plan.pickupAddress);
+        addChange('PIN Locker', existing.pickup?.pinCode, plan.pickupPin);
+        addChange('Orari Locker', existing.pickup?.hours, plan.pickupHours);
+        if (plan.enableWarranty) {
           changes.push({ label: 'Garanzia 24m', oldVal: 'Disattiva', newVal: 'Attiva' });
         }
-        if (ex.notes && String(ex.notes).trim()) {
-          changes.push({ label: 'Note', oldVal: existing.notes || '—', newVal: `+ ${String(ex.notes).trim()}` });
+        if (plan.notes) {
+          changes.push({ label: 'Note', oldVal: existing.notes || '—', newVal: `+ ${plan.notes}` });
         }
 
         reviewEl.innerHTML = `
@@ -3137,7 +3515,7 @@ REGOLE RIGOROSE:
             ${result.matchReason ? `<div style="font-size:12px; margin-top:4px;">Motivo: ${escapeHtml(result.matchReason)}</div>` : ''}
           </div>
           <div class="diff-box">
-            <div style="font-weight:700; font-size:13px;">Campi che verranno aggiornati (i campi vuoti restano invariati):</div>
+            <div style="font-weight:700; font-size:13px;">Campi che verranno aggiornati (i dati originali restano protetti):</div>
             ${changes.length === 0 ? '<div class="help-text">Nessuna variazione rilevata rispetto ai dati già salvati.</div>' : changes.map(c => `
               <div class="diff-row">
                 <span class="diff-label">${escapeHtml(c.label)}</span>
@@ -3159,14 +3537,22 @@ REGOLE RIGOROSE:
         document.getElementById('btn-smart-force-new').onclick = () => commitSmartCreate(ex);
         document.getElementById('btn-smart-confirm-update').onclick = () => commitSmartUpdate(existing, ex);
       } else {
+        const parsedAmt = parseAmount(ex.amount);
+        const cleanOrderDate = sanitizeISODate(ex.orderDate);
+        const cleanEstDate = sanitizeISODate(ex.estimatedDeliveryDate);
+        const cleanDelDate = sanitizeISODate(ex.deliveredDate);
+        const cleanTrackUrl = sanitizeHttpUrl(ex.trackingUrl);
+        const cleanTrackCode = cleanTrackingCode(ex.trackingCode);
+
         const rows = [
-          ['Store', ex.store || 'E-commerce'],
+          ['Store', ex.store || ex.carrier || 'E-commerce'],
           ['Prodotto', ex.title || 'Pacco in arrivo'],
           ['Categoria', ex.category || 'Altro'],
           ['Stato', STATUS_META[ex.status]?.label || 'Ordinato'],
           ex.orderNumber ? ['N. Ordine', ex.orderNumber] : null,
           parsedAmt !== null ? ['Importo', formatEur(parsedAmt)] : null,
-          (ex.carrier || ex.trackingCode) ? ['Tracking', `${ex.carrier || ''} ${ex.trackingCode || ''}`.trim()] : null,
+          (ex.carrier || cleanTrackCode) ? ['Tracking', `${ex.carrier || ''} ${cleanTrackCode || ''}`.trim()] : null,
+          cleanTrackUrl ? ['Link tracking', truncateDisplayUrl(cleanTrackUrl)] : null,
           cleanOrderDate ? ['Data ordine', formatDateIT(cleanOrderDate)] : null,
           cleanEstDate ? ['Consegna stimata', formatDateIT(cleanEstDate)] : null,
           cleanDelDate ? ['Consegnato il', formatDateIT(cleanDelDate)] : null,
@@ -3199,7 +3585,7 @@ REGOLE RIGOROSE:
 
     function commitSmartCreate(ex) {
       const order = normalizeOrder({
-        store: ex.store || 'E-commerce',
+        store: ex.store || ex.carrier || 'E-commerce',
         title: ex.title || 'Pacco in arrivo',
         orderNumber: ex.orderNumber,
         amount: parseAmount(ex.amount),
@@ -3207,6 +3593,7 @@ REGOLE RIGOROSE:
         status: ex.status || 'ordered',
         carrier: ex.carrier,
         trackingCode: ex.trackingCode,
+        trackingUrl: ex.trackingUrl,
         orderDate: sanitizeISODate(ex.orderDate) || todayISO(),
         estimatedDeliveryDate: sanitizeISODate(ex.estimatedDeliveryDate),
         deliveredDate: sanitizeISODate(ex.deliveredDate),
@@ -3229,43 +3616,39 @@ REGOLE RIGOROSE:
     }
 
     function commitSmartUpdate(existing, ex) {
-      const pick = (oldVal, newVal) => (newVal !== null && newVal !== undefined && String(newVal).trim() !== '') ? String(newVal).trim() : oldVal;
-      const parsedAmt = parseAmount(ex.amount);
-      const cleanOrderDate = sanitizeISODate(ex.orderDate);
-      const cleanEstDate = sanitizeISODate(ex.estimatedDeliveryDate);
-      const cleanDelDate = sanitizeISODate(ex.deliveredDate);
+      const plan = computeSmartUpdatePlan(existing, ex);
 
-      existing.store = pick(existing.store, ex.store);
-      existing.title = pick(existing.title, ex.title);
-      existing.orderNumber = pick(existing.orderNumber, ex.orderNumber);
-      if (parsedAmt !== null) existing.amount = parsedAmt;
-      existing.category = pick(existing.category, ex.category);
-      existing.trackingCode = pick(existing.trackingCode, ex.trackingCode);
-      existing.carrier = detectCarrier(pick(existing.carrier, ex.carrier), existing.trackingCode, existing.store);
-      if (cleanOrderDate) existing.orderDate = cleanOrderDate;
-      if (cleanEstDate) existing.estimatedDeliveryDate = cleanEstDate;
-      if (cleanDelDate) existing.deliveredDate = cleanDelDate;
+      if (plan.store) existing.store = plan.store;
+      if (plan.title) existing.title = plan.title;
+      if (plan.orderNumber) existing.orderNumber = plan.orderNumber;
+      if (plan.amount !== null) existing.amount = plan.amount;
+      if (plan.category) existing.category = plan.category;
+      if (plan.trackingCode) existing.trackingCode = plan.trackingCode;
+      if (plan.trackingUrl) existing.trackingUrl = plan.trackingUrl;
+      if (plan.carrier) existing.carrier = plan.carrier;
+      if (plan.orderDate) existing.orderDate = plan.orderDate;
+      if (plan.estimatedDeliveryDate) existing.estimatedDeliveryDate = plan.estimatedDeliveryDate;
+      if (plan.deliveredDate) existing.deliveredDate = plan.deliveredDate;
 
-      existing.pickup.locationName = pick(existing.pickup.locationName, ex.pickupLocationName);
-      existing.pickup.address = pick(existing.pickup.address, ex.pickupAddress);
-      existing.pickup.pinCode = pick(existing.pickup.pinCode, ex.pickupPin);
-      existing.pickup.hours = pick(existing.pickup.hours, ex.pickupHours);
+      if (plan.pickupLocationName) existing.pickup.locationName = plan.pickupLocationName;
+      if (plan.pickupAddress) existing.pickup.address = plan.pickupAddress;
+      if (plan.pickupPin) existing.pickup.pinCode = plan.pickupPin;
+      if (plan.pickupHours) existing.pickup.hours = plan.pickupHours;
 
-      if (ex.hasWarranty === true) existing.warranty.enabled = true;
-      if (ex.notes && String(ex.notes).trim()) {
-        const n = String(ex.notes).trim();
-        existing.notes = existing.notes ? `${existing.notes}\n${n}` : n;
+      if (plan.enableWarranty) existing.warranty.enabled = true;
+      if (plan.notes) {
+        existing.notes = existing.notes ? `${existing.notes}\n${plan.notes}` : plan.notes;
       }
 
-      const statusChanged = Boolean(ex.status && STATUS_META[ex.status] && ex.status !== existing.status);
-      if (statusChanged) existing.status = ex.status;
+      const statusChanged = Boolean(plan.status && plan.status !== existing.status);
+      if (statusChanged) existing.status = plan.status;
       existing.updatedAt = new Date().toISOString();
       syncOrderDerivedDates(existing, statusChanged);
 
       saveOrders();
       closeModal('modal-smart');
       render();
-      showToast('Ordine aggiornato!', 'success');
+      showToast('Ordine esistente aggiornato!', 'success');
     }
 
     /* ==========================================================================
@@ -3306,25 +3689,32 @@ REGOLE RIGOROSE:
         };
       });
 
-      document.querySelectorAll('#shipments-list-wrap [data-quick-status]').forEach(sel => {
-        sel.onchange = e => {
-          const order = state.orders.find(o => o.id === sel.dataset.quickStatus);
-          if (!order) return;
-          applyStatusAutoRules(order, e.target.value);
-          saveOrders();
-          renderNavigation();
-          renderShipmentsResults();
-          showToast(`Stato aggiornato: ${STATUS_META[e.target.value].label}`, 'success');
-        };
+      document.querySelectorAll('#shipments-list-wrap [data-status-badge]').forEach(btn => {
+        btn.onclick = () => openStatusPickerModal(btn.dataset.statusBadge);
+      });
+
+      document.querySelectorAll('#shipments-list-wrap [data-copy-tracking]').forEach(btn => {
+        btn.onclick = () => copyToClipboard(btn.dataset.copyTracking, 'Codice tracking copiato!');
       });
 
       document.querySelectorAll('#shipments-list-wrap [data-track-id]').forEach(btn => {
         btn.onclick = () => {
           const order = state.orders.find(o => o.id === btn.dataset.trackId);
           if (!order) return;
-          const url = buildTrackingUrl(order);
-          const codeToCopy = order.trackingCode || order.orderNumber;
-          if (codeToCopy) copyToClipboard(codeToCopy, 'Codice copiato');
+          const trackInfo = buildTrackingInfo(order);
+          const codeToCopy = cleanTrackingCode(order.trackingCode) || (order.orderNumber || '').trim();
+          if (codeToCopy) copyToClipboard(codeToCopy, 'Codice copiato negli appunti');
+          if (trackInfo && trackInfo.url) window.open(trackInfo.url, '_blank', 'noopener,noreferrer');
+        };
+      });
+
+      document.querySelectorAll('#shipments-list-wrap [data-universal-id]').forEach(btn => {
+        btn.onclick = () => {
+          const order = state.orders.find(o => o.id === btn.dataset.universalId);
+          if (!order) return;
+          const url = buildParcelsAppUrl(order);
+          const codeToCopy = cleanTrackingCode(order.trackingCode);
+          if (codeToCopy) copyToClipboard(codeToCopy, 'Codice copiato — apro ParcelsApp');
           if (url) window.open(url, '_blank', 'noopener,noreferrer');
         };
       });
@@ -3374,7 +3764,6 @@ REGOLE RIGOROSE:
     }
 
     function bindViewEvents() {
-      // Empty state buttons
       const btnEmptySmart = document.getElementById('btn-empty-smart');
       if (btnEmptySmart) btnEmptySmart.onclick = () => openSmartModal();
       const btnEmptyManual = document.getElementById('btn-empty-manual');
@@ -3382,7 +3771,6 @@ REGOLE RIGOROSE:
       const btnEmptyDemo = document.getElementById('btn-empty-demo');
       if (btnEmptyDemo) btnEmptyDemo.onclick = loadDemoOrders;
 
-      // Search input (aggiorna solo risultati senza distruggere il DOM dell'input)
       const searchInput = document.getElementById('shipments-search');
       const btnClearSearch = document.getElementById('btn-clear-search');
       if (searchInput) {
@@ -3401,7 +3789,6 @@ REGOLE RIGOROSE:
         };
       }
 
-      // Scadenze & Garanzie actions
       document.querySelectorAll('#app-view [data-ics-id]').forEach(btn => {
         if (btn.closest('#shipments-list-wrap')) return;
         btn.onclick = () => {
@@ -3426,7 +3813,6 @@ REGOLE RIGOROSE:
         };
       });
 
-      // Expenses filters
       document.querySelectorAll('[data-exp-period]').forEach(btn => {
         btn.onclick = () => { state.expensePeriod = btn.dataset.expPeriod; render(); };
       });
@@ -3435,7 +3821,6 @@ REGOLE RIGOROSE:
       const yearPicker = document.getElementById('exp-year-picker');
       if (yearPicker) yearPicker.onchange = e => { state.expenseYear = e.target.value; render(); };
 
-      // Settings events
       const btnToggleKey = document.getElementById('btn-toggle-key');
       if (btnToggleKey) {
         btnToggleKey.onclick = () => {
@@ -3454,18 +3839,18 @@ REGOLE RIGOROSE:
       const btnDetect = document.getElementById('btn-detect-models');
       if (btnDetect) {
         btnDetect.onclick = async () => {
-          const key = document.getElementById('set-apikey').value.trim();
+          const key = sanitizeApiKey(document.getElementById('set-apikey').value);
           if (!key) { showToast('Inserisci prima la Gemini API Key', 'error'); return; }
           btnDetect.disabled = true;
           btnDetect.textContent = 'Rilevamento...';
           try {
-            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+            const res = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`, {}, 25000);
             if (!res.ok) throw new Error(mapGeminiHttpError(res.status));
             const data = await res.json();
             const rawModels = (data.models || [])
               .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
               .map(m => m.name.replace(/^models\//, ''))
-              .filter(name => !EXCLUDED_MODEL_PATTERNS.some(p => name.toLowerCase().includes(p)));
+              .filter(name => name.toLowerCase().startsWith('gemini-') && !EXCLUDED_MODEL_PATTERNS.some(p => name.toLowerCase().includes(p)));
 
             const models = sortGeminiModels(rawModels);
             if (models.length === 0) throw new Error('Nessun modello compatibile trovato.');
@@ -3476,7 +3861,7 @@ REGOLE RIGOROSE:
             render();
             showToast(`Trovati ${models.length} modelli (selezionato: ${models[0]})`, 'success');
           } catch (err) {
-            showToast(err.message || 'Errore rilevamento modelli', 'error');
+            showToast(formatGeminiFetchError(err), 'error');
           } finally {
             const el = document.getElementById('btn-detect-models');
             if (el) {
@@ -3490,13 +3875,19 @@ REGOLE RIGOROSE:
       const btnSaveSet = document.getElementById('btn-save-settings');
       if (btnSaveSet) {
         btnSaveSet.onclick = () => {
-          state.settings.apiKey = document.getElementById('set-apikey').value.trim();
+          const cleanKey = sanitizeApiKey(document.getElementById('set-apikey').value);
+          state.settings.apiKey = cleanKey;
           state.settings.model = document.getElementById('set-model-manual').value.trim() || 'gemini-2.5-flash';
           state.settings.theme = document.getElementById('set-theme').value;
           state.settings.defaultReturnDays = Math.min(365, Math.max(1, Number(document.getElementById('set-return-days').value) || 14));
           state.settings.defaultPickupDays = Math.min(60, Math.max(1, Number(document.getElementById('set-pickup-days').value) || 10));
           saveSettings();
-          showToast('Impostazioni salvate!', 'success');
+          render();
+          if (cleanKey && !cleanKey.startsWith('AIza')) {
+            showToast('Salvato, ma la chiave non inizia con AIza: controllala', 'error');
+          } else {
+            showToast('Impostazioni salvate!', 'success');
+          }
         };
       }
 
@@ -3561,15 +3952,14 @@ REGOLE RIGOROSE:
                     className: 'btn-soft',
                     onClick: () => {
                       let added = 0;
-                      const normKey = s => (s ? String(s).trim().toLowerCase() : '');
                       incoming.forEach(item => {
                         const norm = normalizeOrder(item, true);
-                        const nOrd = normKey(norm.orderNumber);
-                        const nTrk = normKey(norm.trackingCode);
+                        const nOrd = normalizeMatchCode(norm.orderNumber);
+                        const nTrk = normalizeMatchCode(norm.trackingCode);
                         const dup = state.orders.some(o =>
                           o.id === norm.id ||
-                          (nOrd && normKey(o.orderNumber) === nOrd) ||
-                          (nTrk && normKey(o.trackingCode) === nTrk)
+                          (nOrd && normalizeMatchCode(o.orderNumber) === nOrd) ||
+                          (nTrk && normalizeMatchCode(o.trackingCode) === nTrk)
                         );
                         if (!dup) { state.orders.push(norm); added++; }
                       });
