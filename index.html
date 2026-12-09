@@ -1514,8 +1514,19 @@
           </div>
           <div class="field">
             <label for="ord-return-days">Finestra Reso (giorni)</label>
-            <input type="number" id="ord-return-days" class="input" min="1" max="365">
+            <input type="number" id="ord-return-days" class="input" min="1" max="730">
           </div>
+          <div class="field">
+            <label for="ord-return-deadline">Scadenza Reso Esatta (opzionale)</label>
+            <input type="date" id="ord-return-deadline" class="input">
+          </div>
+          <div class="field" style="justify-content:end;">
+            <label class="checkbox-row">
+              <input type="checkbox" id="ord-return-nonreturnable">
+              <span>Articolo non restituibile</span>
+            </label>
+          </div>
+          <div class="field full hidden" id="ord-return-policy-hint" style="font-size:12px; color:var(--text-secondary);"></div>
         </div>
 
         <details style="border:1px solid var(--border); border-radius:var(--radius-md); padding:10px 12px;">
@@ -1729,6 +1740,13 @@
       return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
     }
 
+    function maxISO(isoA, isoB) {
+      const a = sanitizeISODate(isoA);
+      const b = sanitizeISODate(isoB);
+      if (a && b) return a >= b ? a : b;
+      return a || b || null;
+    }
+
     function diffDaysFromToday(iso) {
       const clean = sanitizeISODate(iso);
       if (!clean) return null;
@@ -1749,21 +1767,13 @@
     function sanitizeISODate(val) {
       if (!val || typeof val !== 'string') return null;
       const m = val.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-      if (!m) return null;
-      const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
-      if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-      return `${m[1]}-${m[2]}-${m[3]}`;
+      return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
     }
 
     function sanitizeHttpUrl(url) {
       if (!url || typeof url !== 'string') return null;
       const trimmed = url.trim();
-      if (!trimmed) return null;
-      try {
-        const u = new URL(trimmed);
-        if (u.protocol === 'http:' || u.protocol === 'https:') return u.toString();
-      } catch (_) {}
-      return null;
+      return /^https?:\/\/[^\s]+$/i.test(trimmed) ? trimmed : null;
     }
 
     function sanitizeApiKey(key) {
@@ -1779,10 +1789,10 @@
       return Number.isFinite(num) ? Math.round(num * 100) / 100 : null;
     }
 
-    function formatEur(num) {
-      const val = parseAmount(num);
-      if (val === null) return '—';
-      return val.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+    function formatEur(val) {
+      const num = parseAmount(val);
+      if (num === null) return '—';
+      return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(num);
     }
 
     function escapeHtml(str) {
@@ -1799,56 +1809,141 @@
       return 'ord_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
     }
 
-    function getSafeBaseUrl() {
-      const href = window.location.href.split('#')[0].split('?')[0];
-      const isLocalPreview = window.location.protocol === 'file:'
-        || window.location.hostname === 'localhost'
-        || window.location.hostname === '127.0.0.1'
-        || window.location.protocol === 'blob:'
-        || window.location.protocol === 'about:';
-      return { url: href, isLocalPreview };
-    }
-
-    function copyToClipboard(text, successMessage = 'Copiato negli appunti!') {
+    async function copyToClipboard(text, successMsg = 'Copiato negli appunti!') {
       if (!text) return;
-      const fallbackCopy = () => {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        try {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(String(text));
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = String(text);
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
           document.execCommand('copy');
-          showToast(successMessage, 'success');
-        } catch (_) {
-          showToast('Impossibile copiare automaticamente', 'error');
+          document.body.removeChild(ta);
         }
-        document.body.removeChild(ta);
-      };
-
-      if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(text).then(() => {
-          showToast(successMessage, 'success');
-        }).catch(fallbackCopy);
-      } else {
-        fallbackCopy();
+        if (successMsg) showToast(successMsg, 'success');
+      } catch (_) {
+        showToast('Impossibile copiare negli appunti', 'error');
       }
     }
 
-    async function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
       const controller = new AbortController();
-      const id = setTimeout(() => controller.abort(), timeoutMs);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         return await fetch(url, { ...options, signal: controller.signal });
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          throw new Error('Richiesta scaduta (timeout). Riprova tra qualche istante.');
+        }
+        throw err;
       } finally {
-        clearTimeout(id);
+        clearTimeout(timer);
+      }
+    }
+
+    function cleanTrackingCode(code) {
+      if (!code) return '';
+      return String(code).trim().replace(/\s+/g, '');
+    }
+
+    function normalizeCarrierName(name) {
+      if (!name) return null;
+      const s = String(name).trim().toLowerCase();
+      if (!s) return null;
+      if (s.includes('brt') || s.includes('bartolini')) return 'BRT';
+      if (s.includes('gls')) return 'GLS';
+      if (s.includes('poste') || s.includes('sda')) return 'Poste/SDA';
+      if (s.includes('inpost')) return 'InPost';
+      if (s.includes('dhl')) return 'DHL';
+      if (s.includes('ups')) return 'UPS';
+      if (s.includes('fedex')) return 'FedEx';
+      if (s.includes('amazon')) return 'Amazon';
+      return null;
+    }
+
+    function detectCarrier(carrierHint, trackingCode, storeHint) {
+      const explicit = normalizeCarrierName(carrierHint);
+      if (explicit) return explicit;
+      if (carrierHint && String(carrierHint).trim()) return String(carrierHint).trim();
+
+      const code = cleanTrackingCode(trackingCode).toUpperCase();
+      if (code) {
+        if (/^1Z[A-Z0-9]{16}$/.test(code)) return 'UPS';
+        if (/^IT\d{10,14}$/.test(code)) return 'Amazon';
+        if (/^24\d{22}$/.test(code)) return 'InPost';
+        if (/^R\d{8,11}$/.test(code)) return 'GLS';
+        if (/^\d{12}$/.test(code)) return 'BRT';
+        if (/^(?:1|3|5)\d{11,12}$/.test(code)) return 'Poste/SDA';
+        if (/^\d{10}$/.test(code)) return 'DHL';
+      }
+
+      if (storeHint && /amazon/i.test(storeHint)) return 'Amazon';
+      return null;
+    }
+
+    function buildParcelsAppUrl(order) {
+      const code = cleanTrackingCode(order?.trackingCode);
+      if (!code) return null;
+      return `https://parcelsapp.com/it/tracking/${encodeURIComponent(code)}`;
+    }
+
+    function buildTrackingInfo(order) {
+      if (!order) return null;
+      const directUrl = sanitizeHttpUrl(order.trackingUrl);
+      if (directUrl) {
+        return { url: directUrl, isUniversal: /parcelsapp|17track/i.test(directUrl) };
+      }
+
+      const code = cleanTrackingCode(order.trackingCode);
+      const carrier = normalizeCarrierName(order.carrier) || detectCarrier(order.carrier, code, order.store);
+
+      if (carrier === 'Amazon') {
+        const ord = (order.orderNumber || '').trim();
+        if (ord) {
+          return { url: `https://www.amazon.it/gp/your-account/order-details?orderID=${encodeURIComponent(ord)}`, isUniversal: false };
+        }
+        return code ? { url: buildParcelsAppUrl(order), isUniversal: true } : null;
+      }
+
+      if (!code) return null;
+
+      switch (carrier) {
+        case 'BRT':
+          return { url: `https://services.brt.it/it/tracking?match=${encodeURIComponent(code)}`, isUniversal: false };
+        case 'GLS':
+          return { url: `https://www.gls-italy.com/it/servizi-per-destinatari/dettaglio-spedizione?match=${encodeURIComponent(code)}`, isUniversal: false };
+        case 'Poste/SDA':
+          return { url: `https://www.poste.it/cerca/index.html#/risultati-spedizioni/${encodeURIComponent(code)}`, isUniversal: false };
+        case 'InPost':
+          return { url: `https://inpost.it/trova-il-tuo-pacco?number=${encodeURIComponent(code)}`, isUniversal: false };
+        case 'DHL':
+          return { url: `https://www.dhl.com/it-it/home/tracking.html?tracking-id=${encodeURIComponent(code)}`, isUniversal: false };
+        case 'UPS':
+          return { url: `https://www.ups.com/track?loc=it_IT&tracknum=${encodeURIComponent(code)}`, isUniversal: false };
+        case 'FedEx':
+          return { url: `https://www.fedex.com/fedextrack/?trknbr=${encodeURIComponent(code)}`, isUniversal: false };
+        default:
+          return { url: buildParcelsAppUrl(order), isUniversal: true };
+      }
+    }
+
+    function getSafeBaseUrl() {
+      try {
+        const href = window.location.href || '';
+        const isLocal = /^(file:|about:|blob:|data:)/i.test(href) || /localhost|127\.0\.0\.1/i.test(href);
+        const clean = href.split('#')[0].split('?')[0];
+        return { url: isLocal ? 'https://tuo-username.github.io/mieipacchi/' : clean, isLocalPreview: isLocal };
+      } catch (_) {
+        return { url: 'https://tuo-username.github.io/mieipacchi/', isLocalPreview: true };
       }
     }
 
     /* ==========================================================================
-       3. STATO APPLICATIVO E STORAGE (packflow_db_v1 & packflow_settings_v1)
+       3. STATO APPLICAZIONE, TEMA & PERSISTENZA LOCALSTORAGE
        ========================================================================== */
     const state = {
       orders: [],
@@ -1859,21 +1954,18 @@
         theme: 'auto',
         defaultReturnDays: 14,
         defaultPickupDays: 10,
-        // Livello 1: Soglie Radar, Auto-archiviazione e Garanzia Smart (tutte modificabili)
         radarDelayDays: 6,
         radarRefundDays: 14,
         autoArchiveEnabled: true,
         autoArchiveDays: 7,
         smartWarrantyEnabled: true,
         smartWarrantyThreshold: 50,
-        // Livello 2: Cloud Sync Google Apps Script (opzionale)
         cloudSyncEnabled: false,
         cloudScriptUrl: '',
         cloudSyncToken: '',
         cloudAutoSync: true,
         cloudLastSyncAt: null,
         configUpdatedAt: null,
-        // Livello 2: Preferenze Notifiche Telegram (sincronizzate con Apps Script)
         telegram: { ...DEFAULT_TELEGRAM_PREFS }
       },
       tab: 'spedizioni',
@@ -1893,8 +1985,18 @@
     let cloudSyncDebounceTimer = null;
 
     function applyTheme() {
-      const t = state.settings.theme || 'auto';
-      document.documentElement.setAttribute('data-theme', t);
+      const theme = ['light', 'dark', 'auto'].includes(state.settings.theme) ? state.settings.theme : 'auto';
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+
+    function pruneDeletedTombstones(map) {
+      const clean = {};
+      const cutoff = Date.now() - (90 * 86400000);
+      Object.entries(map || {}).forEach(([id, ts]) => {
+        const ms = Date.parse(ts);
+        if (Number.isFinite(ms) && ms >= cutoff) clean[id] = ts;
+      });
+      return clean;
     }
 
     function loadStorage() {
@@ -1919,6 +2021,7 @@
       } catch (e) {
         console.warn('Errore lettura impostazioni:', e);
       }
+
       try {
         const rawDb = localStorage.getItem(DB_KEY);
         if (rawDb) {
@@ -1934,17 +2037,8 @@
         state.orders = [];
         state.deletedIds = {};
       }
-      applyTheme();
-    }
 
-    function pruneDeletedTombstones(map) {
-      const clean = {};
-      const cutoff = Date.now() - (90 * 86400000);
-      Object.entries(map || {}).forEach(([id, ts]) => {
-        const ms = Date.parse(ts);
-        if (Number.isFinite(ms) && ms >= cutoff) clean[id] = ts;
-      });
-      return clean;
+      applyTheme();
     }
 
     function saveOrders({ skipSync = false } = {}) {
@@ -1978,94 +2072,285 @@
     }
 
     /* ==========================================================================
-       4. CORRIERI, NORMALIZZAZIONE ORDINI & REGOLE DERIVATE
+       4. MOTORE RESO PUNTUALE (4 LIVELLI), REGOLE STATO & NORMALIZZAZIONE
        ========================================================================== */
-    function cleanTrackingCode(code) {
-      if (!code) return '';
-      return String(code).trim().replace(/\s+/g, '');
-    }
-
-    function normalizeCarrierName(name) {
-      if (!name) return null;
-      const s = String(name).trim().toLowerCase();
-      if (!s) return null;
-      if (s.includes('brt') || s.includes('bartolini')) return 'BRT';
-      if (s.includes('gls')) return 'GLS';
-      if (s.includes('poste') || s.includes('sda')) return 'Poste/SDA';
-      if (s.includes('inpost')) return 'InPost';
-      if (s.includes('dhl')) return 'DHL';
-      if (s.includes('ups')) return 'UPS';
-      if (s.includes('fedex')) return 'FedEx';
-      if (s.includes('amazon')) return 'Amazon';
-      return null;
-    }
-
-    function detectCarrier(carrierHint, trackingCode, storeHint) {
-      const explicit = normalizeCarrierName(carrierHint);
-      if (explicit) return explicit;
-      if (carrierHint && String(carrierHint).trim()) return String(carrierHint).trim();
-
-      const code = cleanTrackingCode(trackingCode).toUpperCase();
-      if (code) {
-        if (/^1Z[A-Z0-9]{16}$/.test(code)) return 'UPS';
-        if (/^IT\d{10,14}$/.test(code)) return 'Amazon';
-        if (/^24\d{22}$/.test(code)) return 'InPost';
-        if (/^[A-Z]{1,2}\d{8,11}$/.test(code) && code.startsWith('R')) return 'GLS';
-        if (/^\d{12}$/.test(code)) return 'BRT';
-        if (/^(?:1|3|5)\d{11,12}$/.test(code)) return 'Poste/SDA';
-        if (/^\d{10}$/.test(code)) return 'DHL';
-      }
-
-      if (storeHint && /amazon/i.test(storeHint)) return 'Amazon';
-      return null;
-    }
-
-    function buildParcelsAppUrl(order) {
-      const code = cleanTrackingCode(order?.trackingCode);
-      if (!code) return null;
-      return `https://parcelsapp.com/it/tracking/${encodeURIComponent(code)}`;
-    }
-
-    function buildTrackingInfo(order) {
-      const customUrl = sanitizeHttpUrl(order?.trackingUrl);
-      if (customUrl) return { url: customUrl, isUniversal: false };
-
-      const code = cleanTrackingCode(order?.trackingCode);
-      if (!code) return null;
-      const c = (order?.carrier || '').toLowerCase();
-
-      if (c.includes('brt')) {
-        return { url: `https://vas.brt.it/vas/sped_det_show.hsm?referer=sped_numspe_par.htm&Nspediz=${encodeURIComponent(code)}`, isUniversal: false };
-      }
-      if (c.includes('gls')) {
-        return { url: `https://www.gls-italy.com/?option=com_gls&view=track_e_trace&mode=search&numero_spedizione=${encodeURIComponent(code)}&tipo_codice=nazionale`, isUniversal: false };
-      }
-      if (c.includes('poste') || c.includes('sda')) {
-        return { url: `https://www.poste.it/cerca/index.html#/risultati-spedizioni/${encodeURIComponent(code)}`, isUniversal: false };
-      }
-      if (c.includes('inpost')) {
-        return { url: `https://inpost.it/trova-il-tuo-pacco?number=${encodeURIComponent(code)}`, isUniversal: false };
-      }
-      if (c.includes('dhl')) {
-        return { url: `https://www.dhl.com/it-it/home/tracciabilita.html?tracking-id=${encodeURIComponent(code)}`, isUniversal: false };
-      }
-      if (c.includes('ups')) {
-        return { url: `https://www.ups.com/track?loc=it_IT&tracknum=${encodeURIComponent(code)}`, isUniversal: false };
-      }
-      if (c.includes('fedex')) {
-        return { url: `https://www.fedex.com/fedextrack/?trknbr=${encodeURIComponent(code)}`, isUniversal: false };
-      }
-
-      return { url: buildParcelsAppUrl(order), isUniversal: true };
-    }
-
     function getDefaultReturnDays(store) {
       const s = (store || '').toLowerCase();
       if (s.includes('amazon') || s.includes('zalando') || s.includes('ikea')) return 30;
       return Math.max(1, Number(state.settings.defaultReturnDays) || 14);
     }
 
+    function isTechOrMediaCategory(category, title) {
+      const cat = String(category || '');
+      const tit = String(title || '');
+      if (/(elettronic|informatic|libri|media|fotograf|gaming|telefon|audio|hi-fi|computer|smart)/i.test(cat)) {
+        return true;
+      }
+      const kwRe = /(iphone|samsung|\bpixel\b|ipad|macbook|laptop|notebook|monitor|tablet|smartwatch|cuffie|airpods|auricolari|\bssd\b|\bnvme\b|hard\s*disk|router|stampante|televisore|\btv\b|console|playstation|\bps5\b|xbox|nintendo|\bswitch\b|fotocamera|reflex|obiettivo|altoparlante|soundbar|powerbank|caricatore|cavo\s+usb|\bmouse\b|tastiera|webcam|scheda\s+video|\bcpu\b|\bram\b|\blibr[oi]\b|romanzo|fumetto|manga|\bdvd\b|blu-ray|vinile|videogioc|gioco\s+da\s+tavolo|\blego\b|giocattol|software|licenza)/i;
+      return kwRe.test(tit);
+    }
+
+    function isAmazonChristmasWindow(orderDateISO) {
+      const clean = sanitizeISODate(orderDateISO);
+      if (!clean) return null;
+      const [y, m, d] = clean.split('-').map(Number);
+      if (m === 11 || (m === 12 && d <= 25)) {
+        return y + 1;
+      }
+      return null;
+    }
+
+    function resolveReturnPolicy(order) {
+      const storeRaw = (order && order.store) ? String(order.store).trim() : '';
+      const store = storeRaw.toLowerCase();
+      const cat = (order && order.category) ? String(order.category) : '';
+      const title = (order && order.title) ? String(order.title) : '';
+      const orderDate = sanitizeISODate(order && order.orderDate);
+      const deliveredDate = sanitizeISODate(order && order.deliveredDate);
+
+      if (store.includes('amazon')) {
+        const isTech = isTechOrMediaCategory(cat, title);
+        const xmasNextYear = isAmazonChristmasWindow(orderDate || deliveredDate);
+
+        if (xmasNextYear) {
+          if (isTech) {
+            const xmasDeadline = `${xmasNextYear}-01-15`;
+            return {
+              windowDays: 14,
+              deadlineDate: deliveredDate ? maxISO(xmasDeadline, addDaysISO(deliveredDate, 14)) : null,
+              source: 'rule',
+              reason: 'Amazon Natale (Tech/Libri: fino al 15/01)',
+              nonReturnable: false
+            };
+          }
+          const xmasStdDeadline = `${xmasNextYear}-01-31`;
+          return {
+            windowDays: 30,
+            deadlineDate: deliveredDate ? maxISO(xmasStdDeadline, addDaysISO(deliveredDate, 30)) : null,
+            source: 'rule',
+            reason: 'Amazon Natale (esteso fino al 31/01)',
+            nonReturnable: false
+          };
+        }
+
+        if (isTech) {
+          return {
+            windowDays: 14,
+            deadlineDate: deliveredDate ? addDaysISO(deliveredDate, 14) : null,
+            source: 'rule',
+            reason: 'Amazon (Tech/Libri/Giochi: 14 giorni)',
+            nonReturnable: false
+          };
+        }
+
+        return {
+          windowDays: 30,
+          deadlineDate: deliveredDate ? addDaysISO(deliveredDate, 30) : null,
+          source: 'rule',
+          reason: 'Amazon (standard: 30 giorni)',
+          nonReturnable: false
+        };
+      }
+
+      if (store.includes('ikea')) {
+        return {
+          windowDays: 365,
+          deadlineDate: deliveredDate ? addDaysISO(deliveredDate, 365) : null,
+          source: 'rule',
+          reason: 'IKEA (365 giorni)',
+          nonReturnable: false
+        };
+      }
+
+      if (store.includes('decathlon')) {
+        return {
+          windowDays: 365,
+          deadlineDate: deliveredDate ? addDaysISO(deliveredDate, 365) : null,
+          source: 'rule',
+          reason: 'Decathlon (365 giorni)',
+          nonReturnable: false
+        };
+      }
+
+      if (store.includes('temu')) {
+        const fromOrder = orderDate ? addDaysISO(orderDate, 90) : null;
+        const fromDel = deliveredDate ? addDaysISO(deliveredDate, 14) : null;
+        return {
+          windowDays: 90,
+          deadlineDate: deliveredDate ? maxISO(fromOrder, fromDel) : null,
+          source: 'rule',
+          reason: 'Temu (90 gg da ordine, min 14 gg da consegna)',
+          nonReturnable: false
+        };
+      }
+
+      if (store.includes('zalando')) {
+        return {
+          windowDays: 30,
+          deadlineDate: deliveredDate ? addDaysISO(deliveredDate, 30) : null,
+          source: 'rule',
+          reason: 'Zalando (30 giorni)',
+          nonReturnable: false
+        };
+      }
+
+      if (store.includes('shein')) {
+        const isRestricted = /(intimo|reggiseno|\bslip\b|costume|bikini|gioiell|orecchin|collana|braccial|\banell[oi]\b|trucco|make.?up|cosmetic|crema|profumo|elettronic|cuffie|\bcover\b|\bcav[oi]\b)/i.test(`${cat} ${title}`);
+        const days = isRestricted ? 14 : 30;
+        return {
+          windowDays: days,
+          deadlineDate: deliveredDate ? addDaysISO(deliveredDate, days) : null,
+          source: 'rule',
+          reason: isRestricted ? 'SHEIN (beauty/accessori/tech: 14 giorni)' : 'SHEIN (abbigliamento/scarpe: 30 giorni)',
+          nonReturnable: false
+        };
+      }
+
+      if (/\bh\s*&\s*m\b|\bhm\b/i.test(storeRaw)) {
+        return {
+          windowDays: 30,
+          deadlineDate: deliveredDate ? addDaysISO(deliveredDate, 30) : null,
+          source: 'rule',
+          reason: 'H&M (30 giorni)',
+          nonReturnable: false
+        };
+      }
+
+      if (store.includes('kiabi')) {
+        return {
+          windowDays: 30,
+          deadlineDate: deliveredDate ? addDaysISO(deliveredDate, 30) : null,
+          source: 'rule',
+          reason: 'Kiabi (30 giorni)',
+          nonReturnable: false
+        };
+      }
+
+      if (/(unieuro|mediaworld|apple)/i.test(storeRaw)) {
+        return {
+          windowDays: 14,
+          deadlineDate: deliveredDate ? addDaysISO(deliveredDate, 14) : null,
+          source: 'rule',
+          reason: `${storeRaw} (recesso 14 giorni)`,
+          nonReturnable: false
+        };
+      }
+
+      if (store.includes('vinted')) {
+        return {
+          windowDays: 2,
+          deadlineDate: deliveredDate ? addDaysISO(deliveredDate, 2) : null,
+          source: 'rule',
+          reason: 'Vinted (2 giorni per segnalare problemi)',
+          nonReturnable: false
+        };
+      }
+
+      const fallbackDays = Math.max(1, Number(state.settings.defaultReturnDays) || 14);
+      return {
+        windowDays: fallbackDays,
+        deadlineDate: deliveredDate ? addDaysISO(deliveredDate, fallbackDays) : null,
+        source: 'default',
+        reason: `Recesso standard (${fallbackDays} giorni)`,
+        nonReturnable: false
+      };
+    }
+
+    function applyEmailReturnExtraction(order, ex) {
+      if (!order.returnPolicy) order.returnPolicy = {};
+      const rp = order.returnPolicy;
+      if (rp.source === 'manual') return;
+
+      const isNonRet = ex && ex.isNonReturnable === true;
+      const cleanEmailDeadline = sanitizeISODate(ex && ex.returnDeadlineDate);
+      const rawDays = Number(ex && ex.returnWindowDays);
+      const validEmailDays = (Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 730) ? Math.round(rawDays) : null;
+
+      if (isNonRet) {
+        rp.nonReturnable = true;
+        rp.source = 'email';
+        rp.deadlineDate = null;
+        rp.reason = 'Non restituibile (da email)';
+        return;
+      }
+
+      if (cleanEmailDeadline) {
+        rp.nonReturnable = false;
+        rp.source = 'email';
+        rp.emailDeadlineDate = cleanEmailDeadline;
+        rp.deadlineDate = cleanEmailDeadline;
+        rp.reason = 'Scadenza esatta da email';
+        return;
+      }
+
+      if (validEmailDays !== null) {
+        rp.nonReturnable = false;
+        rp.source = 'email';
+        rp.emailWindowDays = validEmailDays;
+        rp.windowDays = validEmailDays;
+        rp.reason = `Finestra ${validEmailDays} gg (da email)`;
+      }
+    }
+
+    function formatReturnSourceLabel(source) {
+      if (source === 'email') return 'da email';
+      if (source === 'manual') return 'manuale';
+      if (source === 'rule') return 'regola';
+      return 'stimato';
+    }
+
+    function recalculateAllReturnPolicies({ silent = false } = {}) {
+      const now = new Date().toISOString();
+      let updated = 0;
+
+      state.orders.forEach(o => {
+        if (!o || o.isDemo) return;
+        if (!o.returnPolicy) o.returnPolicy = {};
+        const src = o.returnPolicy.source;
+        if (src === 'manual' || src === 'email') return;
+
+        const before = JSON.stringify({
+          w: o.returnPolicy.windowDays,
+          d: o.returnPolicy.deadlineDate,
+          s: o.returnPolicy.source,
+          r: o.returnPolicy.reason
+        });
+
+        syncOrderDerivedDates(o);
+
+        const after = JSON.stringify({
+          w: o.returnPolicy.windowDays,
+          d: o.returnPolicy.deadlineDate,
+          s: o.returnPolicy.source,
+          r: o.returnPolicy.reason
+        });
+
+        if (before !== after) {
+          o.updatedAt = now;
+          updated++;
+        }
+      });
+
+      if (updated > 0) {
+        saveOrders();
+        render();
+      }
+      if (!silent) {
+        showToast(
+          updated > 0
+            ? `Aggiornate le regole reso su ${updated} ordini!`
+            : 'Tutti gli ordini hanno già le regole reso aggiornate.',
+          updated > 0 ? 'success' : 'default'
+        );
+      }
+      return updated;
+    }
+
     function syncOrderDerivedDates(order) {
+      if (!order.pickup) order.pickup = {};
+      if (!order.returnPolicy) order.returnPolicy = {};
+      const rp = order.returnPolicy;
+
       if (order.status === 'in_pickup') {
         if (!order.pickup.arrivedDate) order.pickup.arrivedDate = todayISO();
         if (!order.pickup.deadlineDate) {
@@ -2074,13 +2359,35 @@
         }
       }
 
-      if (order.status === 'delivered') {
-        if (!order.deliveredDate) order.deliveredDate = todayISO();
-        if (!order.returnPolicy.deadlineDate) {
-          const win = Math.max(1, Number(order.returnPolicy.windowDays) || getDefaultReturnDays(order.store));
-          order.returnPolicy.windowDays = win;
-          order.returnPolicy.deadlineDate = addDaysISO(order.deliveredDate, win);
+      if (order.status === 'delivered' && !order.deliveredDate) {
+        order.deliveredDate = todayISO();
+      }
+
+      if (rp.source === 'manual') {
+        if (rp.nonReturnable === true) {
+          rp.deadlineDate = null;
+        } else if (order.status === 'delivered' && !rp.deadlineDate) {
+          const winMan = Math.max(1, Number(rp.windowDays) || 14);
+          rp.windowDays = winMan;
+          rp.deadlineDate = addDaysISO(order.deliveredDate, winMan);
         }
+      } else if (rp.source === 'email') {
+        if (rp.nonReturnable === true) {
+          rp.deadlineDate = null;
+        } else if (rp.emailDeadlineDate) {
+          rp.deadlineDate = rp.emailDeadlineDate;
+        } else if (order.status === 'delivered') {
+          const winEm = Math.max(1, Number(rp.emailWindowDays || rp.windowDays) || 14);
+          rp.windowDays = winEm;
+          rp.deadlineDate = addDaysISO(order.deliveredDate, winEm);
+        }
+      } else {
+        const resolved = resolveReturnPolicy(order);
+        rp.windowDays = resolved.windowDays;
+        rp.source = resolved.source;
+        rp.reason = resolved.reason;
+        rp.nonReturnable = Boolean(resolved.nonReturnable);
+        rp.deadlineDate = (order.status === 'delivered' && !rp.nonReturnable) ? resolved.deadlineDate : null;
       }
 
       if (order.warranty?.enabled) {
@@ -2112,11 +2419,12 @@
     function normalizeOrder(raw, preserveTimestamps = false) {
       const now = new Date().toISOString();
       const store = (raw && raw.store ? String(raw.store) : 'Store').trim() || 'Store';
-      const winDays = Number(raw?.returnPolicy?.windowDays) || getDefaultReturnDays(store);
       const trackingCode = raw?.trackingCode ? cleanTrackingCode(String(raw.trackingCode)) : null;
       const status = STATUS_META[raw?.status] ? raw.status : 'ordered';
+      const validSources = ['manual', 'email', 'rule', 'default'];
+      const rawSource = validSources.includes(raw?.returnPolicy?.source) ? raw.returnPolicy.source : null;
 
-      return {
+      const baseOrder = {
         id: raw?.id ? String(raw.id) : generateId(),
         store,
         title: (raw && raw.title ? String(raw.title) : 'Ordine senza titolo').trim() || 'Ordine senza titolo',
@@ -2143,8 +2451,15 @@
           deadlineDate: sanitizeISODate(raw?.pickup?.deadlineDate)
         },
         returnPolicy: {
-          windowDays: winDays,
-          deadlineDate: sanitizeISODate(raw?.returnPolicy?.deadlineDate)
+          windowDays: Number(raw?.returnPolicy?.windowDays) || getDefaultReturnDays(store),
+          deadlineDate: sanitizeISODate(raw?.returnPolicy?.deadlineDate),
+          source: rawSource || 'default',
+          reason: raw?.returnPolicy?.reason ? String(raw.returnPolicy.reason).trim() : '',
+          nonReturnable: Boolean(raw?.returnPolicy?.nonReturnable),
+          emailDeadlineDate: sanitizeISODate(raw?.returnPolicy?.emailDeadlineDate),
+          emailWindowDays: (raw?.returnPolicy?.emailWindowDays !== null && raw?.returnPolicy?.emailWindowDays !== undefined && Number(raw.returnPolicy.emailWindowDays) >= 1)
+            ? Math.round(Number(raw.returnPolicy.emailWindowDays))
+            : null
         },
         warranty: {
           enabled: Boolean(raw?.warranty?.enabled),
@@ -2158,6 +2473,17 @@
         statusChangedAt: raw?.statusChangedAt || raw?.updatedAt || raw?.createdAt || now,
         updatedAt: preserveTimestamps ? (raw?.updatedAt || raw?.createdAt || now) : now
       };
+
+      if (!rawSource) {
+        const resolved = resolveReturnPolicy(baseOrder);
+        baseOrder.returnPolicy.source = resolved.source;
+        if (!baseOrder.returnPolicy.reason) baseOrder.returnPolicy.reason = resolved.reason;
+        if (!baseOrder.returnPolicy.deadlineDate) {
+          baseOrder.returnPolicy.windowDays = resolved.windowDays;
+        }
+      }
+
+      return baseOrder;
     }
 
     /* ==========================================================================
@@ -2226,9 +2552,11 @@
 
       state.orders.forEach(o => {
         if (o.status !== 'delivered' || o.isDemo) return;
-        const dl = sanitizeISODate(o.returnPolicy?.deadlineDate);
-        if (!dl) return;
-        const diff = diffDaysFromToday(dl);
+        const refDate = o.returnPolicy?.nonReturnable === true
+          ? sanitizeISODate(o.deliveredDate)
+          : sanitizeISODate(o.returnPolicy?.deadlineDate);
+        if (!refDate) return;
+        const diff = diffDaysFromToday(refDate);
         if (diff !== null && diff <= -daysAfterReturn) {
           o.status = 'archived';
           o.statusChangedAt = now;
@@ -2297,7 +2625,9 @@
       if (typeof remoteConfig.autoArchiveEnabled === 'boolean') state.settings.autoArchiveEnabled = remoteConfig.autoArchiveEnabled;
       if (remoteConfig.autoArchiveDays) state.settings.autoArchiveDays = Number(remoteConfig.autoArchiveDays) || 7;
       if (typeof remoteConfig.smartWarrantyEnabled === 'boolean') state.settings.smartWarrantyEnabled = remoteConfig.smartWarrantyEnabled;
-      if (remoteConfig.smartWarrantyThreshold !== undefined) state.settings.smartWarrantyThreshold = Number(remoteConfig.smartWarrantyThreshold) || 50;
+      if (remoteConfig.smartWarrantyThreshold !== undefined && remoteConfig.smartWarrantyThreshold !== null && Number.isFinite(Number(remoteConfig.smartWarrantyThreshold))) {
+        state.settings.smartWarrantyThreshold = Number(remoteConfig.smartWarrantyThreshold);
+      }
       if (remoteConfig.telegram && typeof remoteConfig.telegram === 'object') {
         state.settings.telegram = { ...DEFAULT_TELEGRAM_PREFS, ...remoteConfig.telegram };
       }
@@ -2467,7 +2797,7 @@
           const d = diffDaysFromToday(o.pickup.deadlineDate);
           if (d !== null && d <= 2) count++;
         }
-        if (o.status === 'delivered' && o.returnPolicy?.deadlineDate) {
+        if (o.status === 'delivered' && !o.returnPolicy?.nonReturnable && o.returnPolicy?.deadlineDate) {
           const d = diffDaysFromToday(o.returnPolicy.deadlineDate);
           if (d !== null && d >= 0 && d <= 2) count++;
         }
@@ -2853,9 +3183,10 @@
       const showUniversalBtn = Boolean(parcelsUrl && (!trackInfo || !trackInfo.isUniversal));
       const cleanCode = cleanTrackingCode(o.trackingCode);
       const radarAlerts = getOrderRadarAlerts(o);
+      const isNonReturnable = o.returnPolicy?.nonReturnable === true;
 
       const icsType = o.status === 'in_pickup' && o.pickup?.deadlineDate ? 'pickup'
-        : (o.status === 'delivered' && o.returnPolicy?.deadlineDate ? 'return'
+        : (o.status === 'delivered' && !isNonReturnable && o.returnPolicy?.deadlineDate ? 'return'
         : (o.warranty?.enabled && o.warranty?.expiryDate ? 'warranty' : null));
 
       const radarHtml = radarAlerts.map(al => `
@@ -2893,7 +3224,11 @@
         `;
       }
 
-      const returnDiff = (o.status === 'delivered' && o.returnPolicy?.deadlineDate) ? diffDaysFromToday(o.returnPolicy.deadlineDate) : null;
+      const returnDiff = (o.status === 'delivered' && !isNonReturnable && o.returnPolicy?.deadlineDate)
+        ? diffDaysFromToday(o.returnPolicy.deadlineDate)
+        : null;
+      const returnSrcTag = formatReturnSourceLabel(o.returnPolicy?.source);
+      const returnTooltip = o.returnPolicy?.reason ? ` title="${escapeHtml(o.returnPolicy.reason)}"` : '';
 
       return `
         <article class="card">
@@ -2918,7 +3253,8 @@
             ${cleanCode ? `<button type="button" class="info-chip tracking-chip" data-copy-tracking="${escapeHtml(cleanCode)}" title="Copia codice tracking">#${escapeHtml(cleanCode)} ${ICONS.copy}</button>` : ''}
             ${o.deliveredDate ? `<span class="info-chip">Consegnato: ${formatDateIT(o.deliveredDate)}</span>`
               : (o.estimatedDeliveryDate ? `<span class="info-chip">Previsto: ${formatDateIT(o.estimatedDeliveryDate)}</span>` : '')}
-            ${returnDiff !== null && returnDiff >= 0 ? `<span class="info-chip">Reso entro ${formatDateIT(o.returnPolicy.deadlineDate)} (${returnDiff}gg)</span>` : ''}
+            ${o.status === 'delivered' && isNonReturnable ? `<span class="info-chip"${returnTooltip}>🚫 Non restituibile</span>` : ''}
+            ${returnDiff !== null && returnDiff >= 0 ? `<span class="info-chip"${returnTooltip}>Reso entro ${formatDateIT(o.returnPolicy.deadlineDate)} (${returnDiff}gg · ${returnSrcTag})</span>` : ''}
             ${o.warranty?.enabled ? `<span class="info-chip">${ICONS.shield} Garanzia ${o.warranty.months || 24}m</span>` : ''}
           </div>
 
@@ -2959,10 +3295,11 @@
             items.push({ order: o, type: 'pickup', label: 'Ritiro Locker', date: o.pickup.deadlineDate, days: d });
           }
         }
-        if (o.status === 'delivered' && o.returnPolicy?.deadlineDate) {
+        if (o.status === 'delivered' && !o.returnPolicy?.nonReturnable && o.returnPolicy?.deadlineDate) {
           const d = diffDaysFromToday(o.returnPolicy.deadlineDate);
           if (d !== null && d >= -7) {
-            items.push({ order: o, type: 'return', label: `Finestra Reso (${o.returnPolicy.windowDays || 14}gg)`, date: o.returnPolicy.deadlineDate, days: d });
+            const retLabel = o.returnPolicy.reason || `Finestra Reso (${o.returnPolicy.windowDays || 14}gg)`;
+            items.push({ order: o, type: 'return', label: retLabel, date: o.returnPolicy.deadlineDate, days: d });
           }
         }
       });
@@ -3125,52 +3462,56 @@
       const items = state.orders
         .filter(o => o.warranty?.enabled && o.status !== 'refunded')
         .map(o => {
-          const exp = o.warranty.expiryDate || addMonthsISO(o.deliveredDate || o.orderDate || todayISO(), o.warranty.months || 24);
-          const daysLeft = diffDaysFromToday(exp);
-          return { order: o, expiryDate: exp, daysLeft };
+          const baseDate = o.deliveredDate || o.orderDate || (o.createdAt || '').slice(0, 10);
+          const months = Math.max(1, Number(o.warranty.months) || 24);
+          const expiry = sanitizeISODate(o.warranty.expiryDate) || addMonthsISO(baseDate, months);
+          const daysLeft = expiry ? diffDaysFromToday(expiry) : null;
+          return { order: o, baseDate, months, expiry, daysLeft };
         })
-        .sort((a, b) => (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999));
+        .sort((a, b) => (a.daysLeft ?? 99999) - (b.daysLeft ?? 99999));
 
       if (items.length === 0) {
         return `
           <div class="empty-state">
             <div class="empty-icon">${ICONS.shield}</div>
             <h3>Nessuna garanzia attiva</h3>
-            <p>Quando importi un prodotto elettronico o durevole sopra ${escapeHtml(state.settings.smartWarrantyThreshold)} € con <strong>Importa Smart</strong>, ti verrà proposta automaticamente la Garanzia 24 mesi.</p>
+            <p>Attiva la casella <strong>Garanzia 24 mesi</strong> in qualsiasi ordine (oppure lascia attiva la Garanzia Smart nelle Impostazioni) per tenere traccia delle scadenze qui.</p>
           </div>
         `;
       }
 
       return `
         <div class="cards-grid">
-          ${items.map(({ order, expiryDate, daysLeft }) => {
-            const badgeClass = daysLeft === null ? 'badge-neutral'
-              : (daysLeft < 0 ? 'badge-red' : (daysLeft <= 60 ? 'badge-amber' : 'badge-green'));
-            const badgeText = daysLeft === null ? 'Attiva'
-              : (daysLeft < 0 ? `Scaduta da ${Math.abs(daysLeft)} gg` : `Valida · ${daysLeft} gg rimasti`);
+          ${items.map(item => {
+            const d = item.daysLeft;
+            const badgeClass = d === null ? 'badge-neutral' : (d < 0 ? 'badge-red' : (d <= 60 ? 'badge-amber' : 'badge-green'));
+            const badgeText = d === null ? 'Attiva'
+              : (d < 0 ? `Scaduta da ${Math.abs(d)} gg`
+                : d === 0 ? 'Scade OGGI'
+                : `${d} giorni rimanenti`);
 
             return `
               <article class="card">
                 <div class="card-header">
-                  <div>
+                  <div style="min-width:0;">
                     <div class="store-meta">
                       <span class="badge ${badgeClass}">${escapeHtml(badgeText)}</span>
-                      <span class="store-name">${escapeHtml(order.store)}</span>
-                      <span>${order.warranty.months || 24} mesi</span>
+                      <span class="store-name">${escapeHtml(item.order.store)}</span>
+                      <span>${item.months} mesi</span>
                     </div>
-                    <h3 class="order-title">${escapeHtml(order.title)}</h3>
+                    <h3 class="order-title">${escapeHtml(item.order.title)}</h3>
                   </div>
-                  ${order.amount !== null ? `<div class="order-amount">${formatEur(order.amount)}</div>` : ''}
+                  ${item.order.amount !== null ? `<div class="order-amount">${formatEur(item.order.amount)}</div>` : ''}
                 </div>
                 <div class="card-info-row">
-                  <span>Acquisto: <strong>${formatDateIT(order.deliveredDate || order.orderDate)}</strong></span>
-                  <span>Scadenza: <strong>${formatDateIT(expiryDate)}</strong></span>
+                  <span class="info-chip">Decorrenza: ${formatDateIT(item.baseDate)}</span>
+                  <span class="info-chip">Scadenza: ${formatDateIT(item.expiry)}</span>
+                  ${item.order.warranty.invoiceNote ? `<span class="info-chip">📄 ${escapeHtml(item.order.warranty.invoiceNote)}</span>` : ''}
                 </div>
-                ${order.warranty.invoiceNote ? `<div class="info-chip">${escapeHtml(order.warranty.invoiceNote)}</div>` : ''}
                 <div class="card-actions">
-                  <button type="button" class="action-chip-btn primary" data-ics-id="${escapeHtml(order.id)}" data-ics-type="warranty">${ICONS.calendar} Promemoria .ics</button>
-                  <button type="button" class="action-chip-btn" data-claim-id="${escapeHtml(order.id)}" data-claim-scen="damaged">${ICONS.alert} Assistenza Garanzia</button>
-                  <button type="button" class="action-chip-btn" data-edit-id="${escapeHtml(order.id)}">${ICONS.edit} Modifica</button>
+                  ${item.expiry ? `<button type="button" class="action-chip-btn primary" data-ics-id="${escapeHtml(item.order.id)}" data-ics-type="warranty">${ICONS.calendar} Promemoria (.ics)</button>` : ''}
+                  <button type="button" class="action-chip-btn" data-claim-id="${escapeHtml(item.order.id)}" data-claim-scen="damaged">${ICONS.alert} Assistenza Garanzia</button>
+                  <button type="button" class="action-chip-btn" data-edit-id="${escapeHtml(item.order.id)}">${ICONS.edit} Modifica</button>
                 </div>
               </article>
             `;
@@ -3180,193 +3521,206 @@
     }
 
     function renderSettingsView() {
+      const s = state.settings;
+      const tg = { ...DEFAULT_TELEGRAM_PREFS, ...(s.telegram || {}) };
       const { url: baseUrl, isLocalPreview } = getSafeBaseUrl();
-      const modelOptions = state.detectedModels.length > 0
-        ? state.detectedModels
-        : [state.settings.model || 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
-      const uniqueModels = Array.from(new Set(modelOptions));
-      const keySuspicious = Boolean(state.settings.apiKey && !state.settings.apiKey.startsWith('AIza'));
-      const tg = { ...DEFAULT_TELEGRAM_PREFS, ...(state.settings.telegram || {}) };
-      const lastSyncLabel = state.settings.cloudLastSyncAt
-        ? new Date(state.settings.cloudLastSyncAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })
-        : 'Mai sincronizzato';
-      const digestHours = Array.from({ length: 15 }, (_, i) => i + 7);
+
+      const defaultModels = [
+        'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
+        'gemini-2.5-flash',
+        'gemini-flash-latest'
+      ];
+      const modelOptions = Array.from(new Set([
+        ...(state.detectedModels || []),
+        s.model || 'gemini-3.5-flash-lite',
+        ...defaultModels
+      ].filter(Boolean)));
+
+      const lastSyncLabel = s.cloudLastSyncAt
+        ? `Ultima sincronizzazione: ${new Date(s.cloudLastSyncAt).toLocaleString('it-IT')}`
+        : 'Nessuna sincronizzazione eseguita finora.';
+
+      const hoursOptions = [];
+      for (let h = 7; h <= 21; h++) {
+        hoursOptions.push(`<option value="${h}" ${Number(tg.dailyDigestHour) === h ? 'selected' : ''}>${pad2(h)}:00</option>`);
+      }
 
       return `
         <section class="settings-card">
-          <h3>${ICONS.sparkle} Google Gemini API (Piano Gratuito)</h3>
-          <p class="help-text">La tua API Key viene salvata <strong>esclusivamente in localStorage</strong> sul tuo dispositivo e inviata solo direttamente a Google Gemini durante l'analisi.</p>
-          ${keySuspicious ? `<div class="alert-box warn">Attenzione: la chiave salvata non inizia con <strong>AIza</strong>. Assicurati di aver incollato la chiave copiata da Google AI Studio e non un suggerimento automatico della tastiera.</div>` : ''}
-          <div class="field">
-            <label for="set-apikey">Gemini API Key</label>
-            <div class="input-group">
-              <input type="password" id="set-apikey" class="input" value="${escapeHtml(state.settings.apiKey)}" placeholder="AIzaSy..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-              <button type="button" class="btn btn-secondary" id="btn-toggle-key">Mostra</button>
-            </div>
-          </div>
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-soft" id="btn-detect-models">Rileva modelli gratuiti disponibili</button>
-            <button type="button" class="btn btn-secondary" id="btn-test-ai">Testa connessione AI</button>
-          </div>
-          <div id="settings-ai-status" class="alert-box hidden"></div>
+          <h3>${ICONS.sparkle} Google Gemini API (Importa Smart)</h3>
+          <p class="help-text">Usata sul dispositivo per estrarre ordini da email lunghe o screenshot in <strong>Importa Smart</strong>. I singoli codici tracking e link funzionano comunque offline in modalità <em>Zero-AI</em>.</p>
           <div class="form-grid two-col">
+            <div class="field full">
+              <label for="set-apikey">Gemini API Key (AIza...)</label>
+              <div class="input-group">
+                <input type="password" id="set-apikey" class="input" value="${escapeHtml(s.apiKey)}" placeholder="Incolla la tua chiave AIza...">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-key">Mostra</button>
+              </div>
+            </div>
             <div class="field">
-              <label for="set-model-select">Modello rilevato</label>
+              <label for="set-model-select">Modello rapido</label>
               <select id="set-model-select" class="select">
-                ${uniqueModels.map(m => `<option value="${escapeHtml(m)}" ${state.settings.model === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+                ${modelOptions.map(m => `<option value="${escapeHtml(m)}" ${m === s.model ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
               </select>
             </div>
             <div class="field">
-              <label for="set-model-manual">Model ID manuale</label>
-              <input type="text" id="set-model-manual" class="input" value="${escapeHtml(state.settings.model)}" placeholder="gemini-3.5-flash-lite" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+              <label for="set-model-manual">Model ID attivo</label>
+              <input type="text" id="set-model-manual" class="input" value="${escapeHtml(s.model || 'gemini-3.5-flash-lite')}">
             </div>
           </div>
-          <div>
-            <button type="button" class="btn btn-primary" id="btn-save-settings">Salva Impostazioni AI</button>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-save-settings">Salva AI</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-test-ai">Testa connessione AI</button>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-detect-models">Rileva modelli gratuiti disponibili</button>
           </div>
+          <div id="settings-ai-status" class="alert-box info hidden"></div>
         </section>
 
         <section class="settings-card">
           <h3>${ICONS.cloud} Sincronizzazione Cloud &amp; Automazione Gmail</h3>
-          <p class="help-text">Collega il tuo script privato <strong>Google Apps Script</strong> per leggere Gmail (e le email inoltrate da Outlook) in automatico, sincronizzare iPhone/PC e abilitare le notifiche Telegram. Opzionale: se disattivato l'app funziona 100% offline.</p>
+          <p class="help-text">Collega il tuo backend <strong>Google Apps Script</strong> per sincronizzare gli ordini su Google Drive (<code>mieipacchi_db.json</code>) tra iPhone e PC e leggere Gmail in automatico.</p>
           <label class="checkbox-row">
-            <input type="checkbox" id="set-cloud-enabled" ${state.settings.cloudSyncEnabled ? 'checked' : ''}>
-            <span>Attiva sincronizzazione Cloud</span>
+            <input type="checkbox" id="set-cloud-enabled" ${s.cloudSyncEnabled ? 'checked' : ''}>
+            <span><strong>Attiva sincronizzazione Cloud</strong></span>
           </label>
-          <div class="field">
-            <label for="set-cloud-url">URL Web App Google Apps Script</label>
-            <input type="url" id="set-cloud-url" class="input" value="${escapeHtml(state.settings.cloudScriptUrl)}" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-          </div>
-          <div class="field">
-            <label for="set-cloud-token">Token segreto personale</label>
-            <div class="input-group">
-              <input type="password" id="set-cloud-token" class="input" value="${escapeHtml(state.settings.cloudSyncToken)}" placeholder="Chiave segreta condivisa con lo script" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-              <button type="button" class="btn btn-secondary" id="btn-toggle-cloud-token">Mostra</button>
-              <button type="button" class="btn btn-soft" id="btn-gen-cloud-token" title="Genera token casuale sicuro">Genera</button>
+          <div class="form-grid two-col">
+            <div class="field full">
+              <label for="set-cloud-url">URL Web App Google Apps Script (termina con /exec)</label>
+              <input type="url" id="set-cloud-url" class="input" value="${escapeHtml(s.cloudScriptUrl)}" placeholder="https://script.google.com/macros/s/.../exec">
+            </div>
+            <div class="field full">
+              <label for="set-cloud-token">Token segreto personale (SYNC_TOKEN)</label>
+              <div class="input-group">
+                <input type="password" id="set-cloud-token" class="input" value="${escapeHtml(s.cloudSyncToken)}" placeholder="Token segreto identico alle Proprietà Script">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-cloud-token">Mostra</button>
+                <button type="button" class="btn btn-soft btn-sm" id="btn-gen-cloud-token">Genera</button>
+              </div>
             </div>
           </div>
           <label class="checkbox-row">
-            <input type="checkbox" id="set-cloud-autosync" ${state.settings.cloudAutoSync ? 'checked' : ''}>
+            <input type="checkbox" id="set-cloud-autosync" ${s.cloudAutoSync ? 'checked' : ''}>
             <span>Sincronizza automaticamente all'apertura e alle modifiche</span>
           </label>
           <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-primary" id="btn-save-cloud">Salva Cloud</button>
-            <button type="button" class="btn btn-soft" id="btn-test-cloud">Testa connessione</button>
-            <button type="button" class="btn btn-secondary" id="btn-sync-now">Sincronizza ora</button>
-            <button type="button" class="btn btn-secondary" id="btn-check-gmail-now">Controlla Gmail ora</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-save-cloud">Salva Cloud</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-test-cloud">Testa connessione</button>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-sync-now">Sincronizza ora</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-check-gmail-now">Controlla Gmail ora</button>
           </div>
-          <div id="settings-cloud-status" class="alert-box hidden"></div>
-          <p class="help-text">Ultimo sync riuscito: <strong>${escapeHtml(lastSyncLabel)}</strong></p>
+          <div id="settings-cloud-status" class="alert-box info">${escapeHtml(lastSyncLabel)}</div>
         </section>
 
         <section class="settings-card">
           <h3>${ICONS.bell} Preferenze Notifiche Telegram</h3>
-          <p class="help-text">Tutte le preferenze qui sotto vengono salvate subito e sincronizzate in automatico con il tuo script Google Apps Script (nessuna modifica manuale al codice).</p>
-          <label class="checkbox-row">
-            <input type="checkbox" id="set-tg-enabled" ${tg.enabled ? 'checked' : ''}>
-            <span><strong>Abilita notifiche push su Telegram</strong></span>
-          </label>
-          <div class="settings-divider"></div>
+          <p class="help-text">Le preferenze vengono sincronizzate automaticamente su Google Drive e lette in tempo reale dal tuo script Google Apps Script.</p>
           <div class="toggle-list">
             <label class="checkbox-row">
-              <input type="checkbox" id="set-tg-new" ${tg.notifyNewOrder ? 'checked' : ''} ${tg.enabled ? '' : 'disabled'}>
-              <span>Nuovo ordine o spedizione rilevata</span>
+              <input type="checkbox" id="set-tg-enabled" ${tg.enabled ? 'checked' : ''}>
+              <span><strong>Abilita notifiche push su Telegram</strong></span>
+            </label>
+            <div class="settings-divider"></div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-tg-new" ${tg.notifyNewOrder ? 'checked' : ''} ${!tg.enabled ? 'disabled' : ''}>
+              <span>Nuovo ordine rilevato da Gmail</span>
             </label>
             <label class="checkbox-row">
-              <input type="checkbox" id="set-tg-status" ${tg.notifyStatusChange ? 'checked' : ''} ${tg.enabled ? '' : 'disabled'}>
-              <span>Aggiornamenti di stato (In transito, ecc.)</span>
+              <input type="checkbox" id="set-tg-status" ${tg.notifyStatusChange ? 'checked' : ''} ${!tg.enabled ? 'disabled' : ''}>
+              <span>Cambio stato spedizione (es. In transito)</span>
             </label>
             <label class="checkbox-row">
-              <input type="checkbox" id="set-tg-out" ${tg.notifyOutForDelivery ? 'checked' : ''} ${tg.enabled ? '' : 'disabled'}>
-              <span>Pacco in consegna oggi</span>
+              <input type="checkbox" id="set-tg-out" ${tg.notifyOutForDelivery ? 'checked' : ''} ${!tg.enabled ? 'disabled' : ''}>
+              <span>Pacco in consegna oggi / OTP corriere</span>
             </label>
             <label class="checkbox-row">
-              <input type="checkbox" id="set-tg-locker" ${tg.notifyLocker ? 'checked' : ''} ${tg.enabled ? '' : 'disabled'}>
-              <span>Arrivo al Locker (con PIN e scadenza)</span>
+              <input type="checkbox" id="set-tg-locker" ${tg.notifyLocker ? 'checked' : ''} ${!tg.enabled ? 'disabled' : ''}>
+              <span>Arrivo al Locker / Punto ritiro (con PIN)</span>
             </label>
             <label class="checkbox-row">
-              <input type="checkbox" id="set-tg-delivered" ${tg.notifyDeliveredRefund ? 'checked' : ''} ${tg.enabled ? '' : 'disabled'}>
-              <span>Consegna effettuata e rimborsi ricevuti</span>
+              <input type="checkbox" id="set-tg-delivered" ${tg.notifyDeliveredRefund ? 'checked' : ''} ${!tg.enabled ? 'disabled' : ''}>
+              <span>Pacco consegnato (con scadenza reso) e Rimborsi</span>
+            </label>
+            <div class="settings-divider"></div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-tg-digest" ${tg.dailyDigestEnabled ? 'checked' : ''} ${!tg.enabled ? 'disabled' : ''}>
+              <span><strong>Riepilogo mattutino unico</strong> (consegne del giorno + urgenze)</span>
             </label>
           </div>
-          <div class="settings-divider"></div>
-          <div class="form-grid two-col" style="align-items:end;">
-            <label class="checkbox-row">
-              <input type="checkbox" id="set-tg-digest" ${tg.dailyDigestEnabled ? 'checked' : ''} ${tg.enabled ? '' : 'disabled'}>
-              <span>Riepilogo urgenze del mattino (solo se presenti)</span>
-            </label>
+          <div class="form-grid two-col">
             <div class="field">
-              <label for="set-tg-hour">Orario riepilogo</label>
-              <select id="set-tg-hour" class="select" ${tg.enabled && tg.dailyDigestEnabled ? '' : 'disabled'}>
-                ${digestHours.map(h => `<option value="${h}" ${Number(tg.dailyDigestHour) === h ? 'selected' : ''}>${pad2(h)}:00</option>`).join('')}
+              <label for="set-tg-hour">Orario riepilogo mattutino</label>
+              <select id="set-tg-hour" class="select" ${(!tg.enabled || !tg.dailyDigestEnabled) ? 'disabled' : ''}>
+                ${hoursOptions.join('')}
               </select>
             </div>
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-soft" id="btn-test-telegram">Invia notifica di test Telegram</button>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-test-telegram">Invia notifica di test Telegram</button>
           </div>
-          <div id="settings-tg-status" class="alert-box hidden"></div>
+          <div id="settings-tg-status" class="alert-box info hidden"></div>
         </section>
 
         <section class="settings-card">
-          <h3>Aspetto, Radar &amp; Automazioni Locali</h3>
-          <p class="help-text">Tutte le soglie sono sempre modificabili e vengono salvate e sincronizzate automaticamente ad ogni cambio.</p>
+          <h3>${ICONS.settings} Aspetto, Radar &amp; Automazioni Locali</h3>
           <div class="form-grid two-col">
             <div class="field">
-              <label for="set-theme">Tema</label>
+              <label for="set-theme">Tema interfaccia</label>
               <select id="set-theme" class="select">
-                <option value="auto" ${state.settings.theme === 'auto' ? 'selected' : ''}>Automatico (Sistema)</option>
-                <option value="light" ${state.settings.theme === 'light' ? 'selected' : ''}>Chiaro</option>
-                <option value="dark" ${state.settings.theme === 'dark' ? 'selected' : ''}>Scuro</option>
+                <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>Automatico (Sistema)</option>
+                <option value="light" ${s.theme === 'light' ? 'selected' : ''}>Chiaro</option>
+                <option value="dark" ${s.theme === 'dark' ? 'selected' : ''}>Scuro</option>
               </select>
             </div>
             <div class="field">
               <label for="set-return-days">Giorni reso default (altri store)</label>
-              <input type="number" id="set-return-days" class="input" value="${escapeHtml(state.settings.defaultReturnDays)}" min="1" max="365">
+              <input type="number" id="set-return-days" class="input" min="1" max="365" value="${escapeHtml(s.defaultReturnDays)}">
             </div>
             <div class="field">
-              <label for="set-pickup-days">Giorni ritiro Locker default</label>
-              <input type="number" id="set-pickup-days" class="input" value="${escapeHtml(state.settings.defaultPickupDays)}" min="1" max="60">
+              <label for="set-pickup-days">Giorni giacenza Locker default</label>
+              <input type="number" id="set-pickup-days" class="input" min="1" max="60" value="${escapeHtml(s.defaultPickupDays)}">
             </div>
             <div class="field">
-              <label for="set-radar-delay">Allerta pacco fermo in transito (giorni)</label>
-              <input type="number" id="set-radar-delay" class="input" value="${escapeHtml(state.settings.radarDelayDays)}" min="1" max="60">
+              <label for="set-radar-delay">Radar: pacco fermo dopo (giorni)</label>
+              <input type="number" id="set-radar-delay" class="input" min="1" max="60" value="${escapeHtml(s.radarDelayDays)}">
             </div>
             <div class="field">
-              <label for="set-radar-refund">Allerta rimborso bloccato (giorni)</label>
-              <input type="number" id="set-radar-refund" class="input" value="${escapeHtml(state.settings.radarRefundDays)}" min="1" max="90">
+              <label for="set-radar-refund">Radar: rimborso bloccato dopo (giorni)</label>
+              <input type="number" id="set-radar-refund" class="input" min="1" max="90" value="${escapeHtml(s.radarRefundDays)}">
             </div>
             <div class="field">
-              <label for="set-autoarchive-days">Auto-archivia dopo scadenza reso (giorni)</label>
-              <input type="number" id="set-autoarchive-days" class="input" value="${escapeHtml(state.settings.autoArchiveDays)}" min="1" max="180" ${state.settings.autoArchiveEnabled ? '' : 'disabled'}>
-            </div>
-            <div class="field full">
-              <label class="checkbox-row">
-                <input type="checkbox" id="set-autoarchive-enabled" ${state.settings.autoArchiveEnabled ? 'checked' : ''}>
-                <span>Archivia automaticamente gli ordini consegnati a reso concluso</span>
-              </label>
+              <label for="set-autoarchive-days">Auto-archivia dopo fine reso (giorni)</label>
+              <input type="number" id="set-autoarchive-days" class="input" min="1" max="180" value="${escapeHtml(s.autoArchiveDays)}" ${!s.autoArchiveEnabled ? 'disabled' : ''}>
             </div>
             <div class="field">
-              <label class="checkbox-row">
-                <input type="checkbox" id="set-smart-warranty" ${state.settings.smartWarrantyEnabled ? 'checked' : ''}>
-                <span>Proponi garanzia 24m (categorie durevoli)</span>
-              </label>
+              <label for="set-warranty-threshold">Garanzia Smart: soglia importo (€)</label>
+              <input type="number" id="set-warranty-threshold" class="input" min="0" max="5000" value="${escapeHtml(s.smartWarrantyThreshold)}" ${!s.smartWarrantyEnabled ? 'disabled' : ''}>
             </div>
-            <div class="field">
-              <label for="set-warranty-threshold">Soglia minima garanzia smart (€)</label>
-              <input type="number" id="set-warranty-threshold" class="input" value="${escapeHtml(state.settings.smartWarrantyThreshold)}" min="0" max="5000" ${state.settings.smartWarrantyEnabled ? '' : 'disabled'}>
-            </div>
+          </div>
+          <div class="toggle-list">
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-autoarchive-enabled" ${s.autoArchiveEnabled ? 'checked' : ''}>
+              <span>Auto-archivia ordini consegnati dopo la scadenza del reso</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="set-smart-warranty" ${s.smartWarrantyEnabled ? 'checked' : ''}>
+              <span>Proponi automaticamente Garanzia 24 mesi su prodotti durevoli</span>
+            </label>
+          </div>
+          <div class="settings-divider"></div>
+          <div>
+            <p class="help-text" style="margin-bottom:8px;">Aggiorna gli ordini già presenti con le regole puntuali (Amazon 14/30gg + Natale, IKEA/Decathlon 365gg, Temu 90gg, SHEIN, Zalando, Vinted 2gg), senza toccare quelli impostati a mano o estratti da email.</p>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-recalc-returns">Ricalcola finestre reso sugli ordini esistenti</button>
           </div>
         </section>
 
         <section class="settings-card">
           <h3>Backup &amp; Ripristino (.json)</h3>
-          <p class="help-text">Esporta periodicamente il tuo archivio locale per sicurezza o per trasferirlo su un altro dispositivo.</p>
-          <div style="display:flex; flex-wrap:wrap; gap:10px;">
-            <button type="button" class="btn btn-secondary" id="btn-export-json">Esporta Backup (.json)</button>
-            <label class="btn btn-secondary" style="cursor:pointer;">
-              <span>Importa Backup (.json)</span>
-              <input type="file" id="import-json-input" accept="application/json,.json" class="hidden">
+          <p class="help-text">Esporta una copia locale di sicurezza dei tuoi ordini o ripristina un backup precedente.</p>
+          <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+            <button type="button" class="btn btn-secondary" id="btn-export-json">Esporta Backup JSON</button>
+            <label class="btn btn-soft" style="cursor:pointer;">
+              <span>Importa Backup JSON</span>
+              <input type="file" id="import-json-input" accept=".json,application/json" class="hidden">
             </label>
           </div>
         </section>
@@ -3455,6 +3809,10 @@
       const catSel = document.getElementById('ord-category');
       catSel.innerHTML = CATEGORIES.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
 
+      const defaultWin = existing?.returnPolicy?.windowDays || state.settings.defaultReturnDays || 14;
+      const defaultDl = existing?.returnPolicy?.deadlineDate || '';
+      const isNonRet = Boolean(existing?.returnPolicy?.nonReturnable);
+
       document.getElementById('ord-id').value = existing ? existing.id : '';
       document.getElementById('ord-store').value = existing ? existing.store : '';
       document.getElementById('ord-status').value = existing ? existing.status : 'ordered';
@@ -3468,7 +3826,35 @@
       document.getElementById('ord-date').value = existing?.orderDate || todayISO();
       document.getElementById('ord-est-date').value = existing?.estimatedDeliveryDate || '';
       document.getElementById('ord-del-date').value = existing?.deliveredDate || '';
-      document.getElementById('ord-return-days').value = existing?.returnPolicy?.windowDays || state.settings.defaultReturnDays || 14;
+
+      const retDaysInp = document.getElementById('ord-return-days');
+      const retDlInp = document.getElementById('ord-return-deadline');
+      const retNonRetInp = document.getElementById('ord-return-nonreturnable');
+      const retHintEl = document.getElementById('ord-return-policy-hint');
+
+      retDaysInp.value = defaultWin;
+      retDaysInp.dataset.initialVal = String(defaultWin);
+      retDaysInp.disabled = isNonRet;
+
+      retDlInp.value = defaultDl;
+      retDlInp.dataset.initialVal = defaultDl;
+      retDlInp.disabled = isNonRet;
+
+      retNonRetInp.checked = isNonRet;
+      retNonRetInp.dataset.initialVal = isNonRet ? '1' : '0';
+      retNonRetInp.onchange = () => {
+        const blocked = retNonRetInp.checked;
+        retDaysInp.disabled = blocked;
+        retDlInp.disabled = blocked;
+      };
+
+      if (existing && existing.returnPolicy?.reason) {
+        retHintEl.textContent = `Politica attuale: ${existing.returnPolicy.reason} (${formatReturnSourceLabel(existing.returnPolicy.source)})`;
+        retHintEl.classList.remove('hidden');
+      } else {
+        retHintEl.textContent = '';
+        retHintEl.classList.add('hidden');
+      }
 
       document.getElementById('ord-pickup-name').value = existing?.pickup?.locationName || '';
       document.getElementById('ord-pickup-pin').value = existing?.pickup?.pinCode || '';
@@ -3496,6 +3882,44 @@
       const newStatus = document.getElementById('ord-status').value;
       const existing = id ? state.orders.find(o => o.id === id) : null;
 
+      const retDaysInp = document.getElementById('ord-return-days');
+      const retDlInp = document.getElementById('ord-return-deadline');
+      const retNonRetInp = document.getElementById('ord-return-nonreturnable');
+
+      const winVal = Math.min(730, Math.max(1, Number(retDaysInp.value) || 14));
+      const dlVal = sanitizeISODate(retDlInp.value);
+      const nonRetVal = Boolean(retNonRetInp.checked);
+
+      const userChangedNonRet = nonRetVal !== (retNonRetInp.dataset.initialVal === '1');
+      const userChangedDl = (dlVal || '') !== (retDlInp.dataset.initialVal || '');
+      const userChangedDays = String(winVal) !== (retDaysInp.dataset.initialVal || '');
+      const userTouchedReturn = Boolean(userChangedNonRet || userChangedDl || userChangedDays);
+
+      let nextReturnPolicy;
+      if (userTouchedReturn || existing?.returnPolicy?.source === 'manual') {
+        const effectiveDeadline = nonRetVal
+          ? null
+          : ((userChangedDays && !userChangedDl) ? null : dlVal);
+        nextReturnPolicy = {
+          ...(existing?.returnPolicy || {}),
+          windowDays: winVal,
+          deadlineDate: effectiveDeadline,
+          source: 'manual',
+          reason: nonRetVal ? 'Non restituibile (manuale)' : 'Impostato manualmente',
+          nonReturnable: nonRetVal
+        };
+      } else if (existing?.returnPolicy) {
+        nextReturnPolicy = { ...existing.returnPolicy };
+      } else {
+        nextReturnPolicy = {
+          windowDays: winVal,
+          deadlineDate: null,
+          source: 'default',
+          reason: '',
+          nonReturnable: false
+        };
+      }
+
       const payload = {
         ...(existing || {}),
         id: existing ? existing.id : generateId(),
@@ -3519,10 +3943,7 @@
           deadlineDate: sanitizeISODate(document.getElementById('ord-pickup-deadline').value),
           hours: document.getElementById('ord-pickup-hours').value.trim() || null
         },
-        returnPolicy: {
-          windowDays: Math.max(1, Number(document.getElementById('ord-return-days').value) || 14),
-          deadlineDate: existing?.returnPolicy?.deadlineDate || null
-        },
+        returnPolicy: nextReturnPolicy,
         warranty: {
           enabled: document.getElementById('ord-warranty-enabled').checked,
           months: Math.max(1, Number(document.getElementById('ord-warranty-months').value) || 24),
@@ -3853,10 +4274,14 @@ Analizza il testo o l'immagine forniti ed estrai ESCLUSIVAMENTE un oggetto JSON 
     "pickupAddress": string | null,
     "pickupPin": string | null,
     "pickupHours": string | null,
+    "returnWindowDays": number | null,
+    "returnDeadlineDate": "YYYY-MM-DD" | null,
+    "isNonReturnable": boolean,
     "hasWarranty": boolean,
     "notes": string | null
   }
-}`;
+}
+Regola severa per il reso: compila "returnWindowDays" (numero intero di giorni dalla consegna), "returnDeadlineDate" ("YYYY-MM-DD") e "isNonReturnable" SOLO se nel testo o nell'immagine è scritto esplicitamente (es. "reso entro il 31/01/2027", "hai 30 giorni per restituire", "articolo non idoneo al reso"); altrimenti lascia null (e false per isNonReturnable) senza mai indovinare.`;
 
         const parts = [{ text: prompt }];
         if (text) parts.push({ text: `Testo da analizzare:\n${text}` });
@@ -3888,8 +4313,22 @@ Analizza il testo o l'immagine forniti ed estrai ESCLUSIVAMENTE un oggetto JSON 
         }
 
         const rawOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const cleanedJson = rawOut.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-        const parsed = JSON.parse(cleanedJson);
+        const cleanedJson = rawOut
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/```\s*$/i, '')
+          .trim();
+        let parsed;
+        try {
+          parsed = JSON.parse(cleanedJson);
+        } catch (_) {
+          const firstBrace = cleanedJson.indexOf('{');
+          const lastBrace = cleanedJson.lastIndexOf('}');
+          if (firstBrace === -1 || lastBrace <= firstBrace) {
+            throw new Error('Risposta AI non strutturata.');
+          }
+          parsed = JSON.parse(cleanedJson.slice(firstBrace, lastBrace + 1));
+        }
         const ex = parsed?.extracted || parsed;
         if (!ex || typeof ex !== 'object') {
           throw new Error('Risposta AI non strutturata.');
@@ -3961,6 +4400,13 @@ Analizza il testo o l'immagine forniti ed estrai ESCLUSIVAMENTE un oggetto JSON 
         if (ex.pickupPin && ex.pickupPin !== existing.pickup?.pinCode) {
           changes.push({ label: 'PIN Locker', oldVal: existing.pickup?.pinCode || '—', newVal: ex.pickupPin });
         }
+        if (ex.isNonReturnable === true && !existing.returnPolicy?.nonReturnable) {
+          changes.push({ label: 'Reso', oldVal: existing.returnPolicy?.reason || 'Standard', newVal: 'Non restituibile (da email)' });
+        } else if (sanitizeISODate(ex.returnDeadlineDate) && sanitizeISODate(ex.returnDeadlineDate) !== existing.returnPolicy?.deadlineDate) {
+          changes.push({ label: 'Scadenza reso', oldVal: formatDateIT(existing.returnPolicy?.deadlineDate), newVal: `${formatDateIT(ex.returnDeadlineDate)} (da email)` });
+        } else if (Number.isFinite(Number(ex.returnWindowDays)) && Number(ex.returnWindowDays) > 0 && Number(ex.returnWindowDays) !== existing.returnPolicy?.windowDays) {
+          changes.push({ label: 'Finestra reso', oldVal: `${existing.returnPolicy?.windowDays || 14} gg`, newVal: `${Math.round(Number(ex.returnWindowDays))} gg (da email)` });
+        }
 
         reviewEl.innerHTML = `
           ${zeroAiBanner}
@@ -4010,11 +4456,31 @@ Analizza il testo o l'immagine forniti ed estrai ESCLUSIVAMENTE un oggetto JSON 
         };
       } else {
         const showWarrantyProposal = ex.hasWarranty === true || warrantySmartHit;
+        const previewOrder = {
+          store: ex.store || 'E-commerce',
+          title: ex.title || 'Pacco in arrivo',
+          category: ex.category || 'Altro',
+          orderDate: cleanOrderDate || todayISO(),
+          deliveredDate: cleanDelDate,
+          returnPolicy: {}
+        };
+        applyEmailReturnExtraction(previewOrder, ex);
+        if (!previewOrder.returnPolicy.reason) {
+          const resPol = resolveReturnPolicy(previewOrder);
+          previewOrder.returnPolicy = resPol;
+        }
+        const returnSummary = previewOrder.returnPolicy.nonReturnable
+          ? 'Non restituibile'
+          : (previewOrder.returnPolicy.deadlineDate
+              ? `Entro ${formatDateIT(previewOrder.returnPolicy.deadlineDate)} · ${previewOrder.returnPolicy.reason}`
+              : previewOrder.returnPolicy.reason);
+
         const rows = [
           ['Store', ex.store || 'E-commerce'],
           ['Prodotto', ex.title || 'Pacco in arrivo'],
           ['Categoria', ex.category || 'Altro'],
           ['Stato', STATUS_META[ex.status]?.label || 'Ordinato'],
+          ['Politica reso', returnSummary],
           ex.orderNumber ? ['N. Ordine', ex.orderNumber] : null,
           parsedAmt !== null ? ['Importo', formatEur(parsedAmt)] : null,
           (ex.carrier || ex.trackingCode) ? ['Tracking', `${ex.carrier || ''} ${ex.trackingCode || ''}`.trim()] : null,
@@ -4087,6 +4553,7 @@ Analizza il testo o l'immagine forniti ed estrai ESCLUSIVAMENTE un oggetto JSON 
         warranty: { enabled: warrantyEnabled, months: 24 },
         notes: ex.notes || ''
       });
+      applyEmailReturnExtraction(order, ex);
       syncOrderDerivedDates(order);
       state.orders.unshift(order);
       saveOrders();
@@ -4131,6 +4598,8 @@ Analizza il testo o l'immagine forniti ed estrai ESCLUSIVAMENTE un oggetto JSON 
           existing.notes = existing.notes ? `${existing.notes}\n${n}` : n;
         }
       }
+
+      applyEmailReturnExtraction(existing, ex);
 
       if (ex.status && STATUS_META[ex.status]) {
         applyStatusAutoRules(existing, ex.status);
@@ -4690,6 +5159,13 @@ Analizza il testo o l'immagine forniti ed estrai ESCLUSIVAMENTE un oggetto JSON 
           state.settings.smartWarrantyThreshold = val;
           saveSettings();
           showToast(`Soglia garanzia smart: ${val} €`, 'success');
+        };
+      }
+
+      const btnRecalcReturns = document.getElementById('btn-recalc-returns');
+      if (btnRecalcReturns) {
+        btnRecalcReturns.onclick = () => {
+          recalculateAllReturnPolicies({ silent: false });
         };
       }
 
