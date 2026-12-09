@@ -1477,6 +1477,14 @@
             <input type="text" id="ord-title" class="input" placeholder="es. Cuffie Sony WH-1000XM5">
           </div>
           <div class="field">
+            <label for="ord-recipient">Destinatario</label>
+            <input type="text" id="ord-recipient" class="input" placeholder="es. Alfonso Della Corte">
+          </div>
+          <div class="field">
+            <label for="ord-shipping-address">Indirizzo consegna (breve)</label>
+            <input type="text" id="ord-shipping-address" class="input" placeholder="es. Via Municipio 154, Recale">
+          </div>
+          <div class="field">
             <label for="ord-number">Numero Ordine</label>
             <input type="text" id="ord-number" class="input" placeholder="es. 405-1234567-8901234">
           </div>
@@ -1757,6 +1765,17 @@
       return Math.round((targetMs - todayMs) / 86400000);
     }
 
+    function diffDaysBetweenISO(startISO, endISO) {
+      const s = sanitizeISODate(startISO);
+      const e = sanitizeISODate(endISO);
+      if (!s || !e) return null;
+      const [sy, sm, sd] = s.split('-').map(Number);
+      const [ey, em, ed] = e.split('-').map(Number);
+      const sMs = Date.UTC(sy, sm - 1, sd);
+      const eMs = Date.UTC(ey, em - 1, ed);
+      return Math.round((eMs - sMs) / 86400000);
+    }
+
     function formatDateIT(iso) {
       const clean = sanitizeISODate(iso);
       if (!clean) return '—';
@@ -1848,6 +1867,98 @@
     function cleanTrackingCode(code) {
       if (!code) return '';
       return String(code).trim().replace(/\s+/g, '');
+    }
+
+    function normalizeForRefMatch(text) {
+      return String(text || '')
+        .toLowerCase()
+        .replace(/[,.;:°'’"()\/\-&]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function cleanRecipientName(val) {
+      if (!val || typeof val !== 'string') return null;
+      const s = val
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/^[,;:\-.\s]+|[,;:\-.\s]+$/g, '')
+        .trim();
+      if (s.length < 2 || s.length > 80) return null;
+      if (/@|https?:\/\//i.test(s)) return null;
+      if (/^(?:n\/a|none|null|sconosciuto|cliente|destinatario|utente|amazon|corriere|-+)$/i.test(s)) return null;
+      if (!/[a-zA-ZÀ-ÿ]{2}/.test(s)) return null;
+      return s;
+    }
+
+    function cleanShortShippingAddress(val, recipientName) {
+      if (!val || typeof val !== 'string') return null;
+      let s = val
+        .replace(/\r\n/g, '\n')
+        .replace(/\n+/g, ', ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      if (!s || /^(?:n\/a|none|null|-+)$/i.test(s)) return null;
+
+      const cleanRec = cleanRecipientName(recipientName);
+      if (cleanRec) {
+        const lowS = s.toLowerCase();
+        const lowRec = cleanRec.toLowerCase();
+        if (lowS.indexOf(lowRec) === 0) {
+          const rest = s.slice(cleanRec.length).replace(/^[,;:\-\s]+/, '').trim();
+          if (rest.length >= 4) s = rest;
+        }
+      }
+
+      // Rimuove paese finale (Italia / Italy / IT)
+      s = s.replace(/(?:,\s*|\s+)(?:italia|italy|it)\s*$/i, '').trim();
+
+      // Rimuove CAP italiani a 5 cifre (es. 81020)
+      s = s.replace(/(?:^|[,\s])\d{5}(?=[,\s]|$)/g, ' ');
+
+      // Rimuove sigla provincia italiana finale (es. "(CE)" o ", CE" / " CE") evitando numeri romani e preposizioni
+      const romanNums = { II: true, IV: true, VI: true, IX: true, XI: true, XV: true, XX: true };
+      const preposRe = /\b(?:di|da|de|del|dei|delle|degli|al|alla|in|su|sul|la|le|il|lo|san|santa|via|viale|corso|piazza)$/i;
+      s = s.replace(/\s*\(([A-Z]{2})\)\s*$/, (m, prov) => (romanNums[prov] ? m : ''));
+      s = s.replace(/(?:,\s*|\s+)([A-Z]{2})\s*$/, (m, prov, offset, full) => {
+        if (romanNums[prov]) return m;
+        const before = full.slice(0, offset).trim();
+        if (!before || preposRe.test(before)) return m;
+        return '';
+      });
+
+      s = s
+        .replace(/\s*,\s*/g, ', ')
+        .replace(/(?:,\s*){2,}/g, ', ')
+        .replace(/^[,;:\-\s]+|[,;:\-\s]+$/g, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
+      if (s.length < 4) return null;
+      if (s.length > 120) s = s.slice(0, 117).trim() + '...';
+      return s;
+    }
+
+    function mergeRecipientName(existingName, incomingName) {
+      const curr = cleanRecipientName(existingName);
+      const next = cleanRecipientName(incomingName);
+      if (!next) return curr;
+      if (!curr) return next;
+      if (next.length > curr.length && next.toLowerCase().includes(curr.toLowerCase())) {
+        return next;
+      }
+      return curr;
+    }
+
+    function mergeShippingAddress(existingAddr, incomingAddr, recipientName) {
+      const curr = cleanShortShippingAddress(existingAddr, recipientName);
+      const next = cleanShortShippingAddress(incomingAddr, recipientName);
+      if (!next) return curr;
+      if (!curr) return next;
+      if (next.length > curr.length && next.toLowerCase().includes(curr.toLowerCase())) {
+        return next;
+      }
+      return curr;
     }
 
     function normalizeCarrierName(name) {
@@ -2279,6 +2390,10 @@
         rp.source = 'email';
         rp.emailDeadlineDate = cleanEmailDeadline;
         rp.deadlineDate = cleanEmailDeadline;
+        if (validEmailDays !== null) {
+          rp.emailWindowDays = validEmailDays;
+          rp.windowDays = validEmailDays;
+        }
         rp.reason = 'Scadenza esatta da email';
         return;
       }
@@ -2376,6 +2491,12 @@
           rp.deadlineDate = null;
         } else if (rp.emailDeadlineDate) {
           rp.deadlineDate = rp.emailDeadlineDate;
+          if (!rp.emailWindowDays && order.deliveredDate) {
+            const calcDays = diffDaysBetweenISO(order.deliveredDate, rp.emailDeadlineDate);
+            if (calcDays !== null && calcDays >= 1) {
+              rp.windowDays = calcDays;
+            }
+          }
         } else if (order.status === 'delivered') {
           const winEm = Math.max(1, Number(rp.emailWindowDays || rp.windowDays) || 14);
           rp.windowDays = winEm;
@@ -2423,12 +2544,16 @@
       const status = STATUS_META[raw?.status] ? raw.status : 'ordered';
       const validSources = ['manual', 'email', 'rule', 'default'];
       const rawSource = validSources.includes(raw?.returnPolicy?.source) ? raw.returnPolicy.source : null;
+      const cleanRecip = cleanRecipientName(raw?.recipientName);
+      const cleanAddr = cleanShortShippingAddress(raw?.shippingAddress, cleanRecip);
 
       const baseOrder = {
         id: raw?.id ? String(raw.id) : generateId(),
         store,
         title: (raw && raw.title ? String(raw.title) : 'Ordine senza titolo').trim() || 'Ordine senza titolo',
         orderNumber: raw?.orderNumber ? String(raw.orderNumber).trim() : null,
+        recipientName: cleanRecip,
+        shippingAddress: cleanAddr,
         amount: parseAmount(raw?.amount),
         category: (raw?.category && String(raw.category).trim()) ? String(raw.category).trim() : 'Altro',
         status,
@@ -2576,7 +2701,10 @@
 
     function shouldSuggestSmartWarranty(data) {
       if (!state.settings.smartWarrantyEnabled) return false;
-      const threshold = Math.max(0, Number(state.settings.smartWarrantyThreshold) || 50);
+      const rawThreshold = Number(state.settings.smartWarrantyThreshold);
+      const threshold = (state.settings.smartWarrantyThreshold !== undefined && state.settings.smartWarrantyThreshold !== null && state.settings.smartWarrantyThreshold !== '' && Number.isFinite(rawThreshold))
+        ? Math.max(0, rawThreshold)
+        : 50;
       const amt = parseAmount(data?.amount);
       if (amt === null || amt < threshold) return false;
 
@@ -2596,6 +2724,10 @@
     }
 
     function getSyncableConfig() {
+      const rawWarrThr = state.settings.smartWarrantyThreshold;
+      const safeWarrThr = (rawWarrThr !== undefined && rawWarrThr !== null && rawWarrThr !== '' && Number.isFinite(Number(rawWarrThr)))
+        ? Math.max(0, Number(rawWarrThr))
+        : 50;
       return {
         defaultReturnDays: Number(state.settings.defaultReturnDays) || 14,
         defaultPickupDays: Number(state.settings.defaultPickupDays) || 10,
@@ -2604,7 +2736,7 @@
         autoArchiveEnabled: Boolean(state.settings.autoArchiveEnabled),
         autoArchiveDays: Number(state.settings.autoArchiveDays) || 7,
         smartWarrantyEnabled: Boolean(state.settings.smartWarrantyEnabled),
-        smartWarrantyThreshold: Number(state.settings.smartWarrantyThreshold) || 50,
+        smartWarrantyThreshold: safeWarrThr,
         telegram: {
           ...DEFAULT_TELEGRAM_PREFS,
           ...(state.settings.telegram || {})
@@ -2836,10 +2968,13 @@
         order.store,
         order.title,
         order.orderNumber,
+        order.recipientName,
+        order.shippingAddress,
         order.carrier,
         order.trackingCode,
         order.category,
         order.pickup?.locationName,
+        order.pickup?.address,
         order.notes
       ].filter(Boolean).join(' ').toLowerCase();
       return hay.includes(q);
@@ -3168,7 +3303,7 @@
       return `
         <div class="search-bar">
           <span class="search-bar-icon">${ICONS.search}</span>
-          <input type="search" id="search-input" class="search-input" value="${escapeHtml(state.search)}" placeholder="Cerca prodotto, store, corriere, tracking...">
+          <input type="search" id="search-input" class="search-input" value="${escapeHtml(state.search)}" placeholder="Cerca prodotto, store, destinatario, indirizzo, tracking...">
           ${state.search ? `<button type="button" class="search-clear-btn" id="btn-clear-search" aria-label="Cancella ricerca">&times;</button>` : ''}
         </div>
         <div class="pills-scroll" id="filter-pills">${pillsHtml}</div>
@@ -3184,10 +3319,19 @@
       const cleanCode = cleanTrackingCode(o.trackingCode);
       const radarAlerts = getOrderRadarAlerts(o);
       const isNonReturnable = o.returnPolicy?.nonReturnable === true;
+      const cleanRecip = cleanRecipientName(o.recipientName);
+      const cleanAddr = cleanShortShippingAddress(o.shippingAddress, cleanRecip);
+      const hasLockerBox = Boolean(o.status === 'in_pickup' || o.pickup?.locationName || o.pickup?.pinCode);
+      const lockerTextNorm = hasLockerBox
+        ? normalizeForRefMatch(`${o.pickup?.locationName || ''} ${o.pickup?.address || ''}`)
+        : '';
+      const addrNorm = cleanAddr ? normalizeForRefMatch(cleanAddr) : '';
+      const showShippingAddrChip = Boolean(cleanAddr && (!hasLockerBox || !lockerTextNorm || !lockerTextNorm.includes(addrNorm)));
 
-      const icsType = o.status === 'in_pickup' && o.pickup?.deadlineDate ? 'pickup'
-        : (o.status === 'delivered' && !isNonReturnable && o.returnPolicy?.deadlineDate ? 'return'
-        : (o.warranty?.enabled && o.warranty?.expiryDate ? 'warranty' : null));
+      let icsType = null;
+      if (o.status === 'in_pickup' && o.pickup?.deadlineDate) icsType = 'pickup';
+      else if (o.status === 'delivered' && !isNonReturnable && o.returnPolicy?.deadlineDate) icsType = 'return';
+      else if (o.warranty?.enabled && o.warranty?.expiryDate) icsType = 'warranty';
 
       const radarHtml = radarAlerts.map(al => `
         <div class="radar-banner ${al.severity}">
@@ -3249,6 +3393,8 @@
           </div>
 
           <div class="card-info-row">
+            ${cleanRecip ? `<span class="info-chip">👤 ${escapeHtml(cleanRecip)}</span>` : ''}
+            ${showShippingAddrChip ? `<span class="info-chip">📍 ${escapeHtml(cleanAddr)}</span>` : ''}
             ${o.carrier ? `<span class="info-chip">${ICONS.truck} ${escapeHtml(o.carrier)}</span>` : ''}
             ${cleanCode ? `<button type="button" class="info-chip tracking-chip" data-copy-tracking="${escapeHtml(cleanCode)}" title="Copia codice tracking">#${escapeHtml(cleanCode)} ${ICONS.copy}</button>` : ''}
             ${o.deliveredDate ? `<span class="info-chip">Consegnato: ${formatDateIT(o.deliveredDate)}</span>`
@@ -3817,6 +3963,8 @@
       document.getElementById('ord-store').value = existing ? existing.store : '';
       document.getElementById('ord-status').value = existing ? existing.status : 'ordered';
       document.getElementById('ord-title').value = existing ? existing.title : '';
+      document.getElementById('ord-recipient').value = existing?.recipientName || '';
+      document.getElementById('ord-shipping-address').value = existing?.shippingAddress || '';
       document.getElementById('ord-number').value = existing?.orderNumber || '';
       document.getElementById('ord-amount').value = existing?.amount ?? '';
       document.getElementById('ord-category').value = existing && CATEGORIES.includes(existing.category) ? existing.category : 'Altro';
@@ -3920,12 +4068,21 @@
         };
       }
 
+      const warrantyMonthsVal = Math.max(1, Number(document.getElementById('ord-warranty-months').value) || 24);
+      const warrantyDateChanged = (
+        sanitizeISODate(document.getElementById('ord-del-date').value) !== (existing?.deliveredDate || null) ||
+        sanitizeISODate(document.getElementById('ord-date').value) !== (existing?.orderDate || null)
+      );
+      const keepWarrantyExpiry = Boolean(existing?.warranty?.months === warrantyMonthsVal && !warrantyDateChanged);
+
       const payload = {
         ...(existing || {}),
         id: existing ? existing.id : generateId(),
         store,
         title,
         orderNumber: document.getElementById('ord-number').value.trim() || null,
+        recipientName: document.getElementById('ord-recipient').value.trim() || null,
+        shippingAddress: document.getElementById('ord-shipping-address').value.trim() || null,
         amount: parseAmount(document.getElementById('ord-amount').value),
         category: document.getElementById('ord-category').value || 'Altro',
         status: newStatus,
@@ -3946,8 +4103,8 @@
         returnPolicy: nextReturnPolicy,
         warranty: {
           enabled: document.getElementById('ord-warranty-enabled').checked,
-          months: Math.max(1, Number(document.getElementById('ord-warranty-months').value) || 24),
-          expiryDate: existing?.warranty?.expiryDate || null,
+          months: warrantyMonthsVal,
+          expiryDate: keepWarrantyExpiry ? (existing?.warranty?.expiryDate || null) : null,
           invoiceNote: document.getElementById('ord-warranty-note').value.trim() || null
         },
         notes: document.getElementById('ord-notes').value.trim()
@@ -4108,6 +4265,8 @@
               store: carrier === 'Amazon' ? 'Amazon' : (carrier || 'Corriere'),
               title: carrier ? `Spedizione ${carrier}` : 'Pacco tracciato',
               orderNumber: null,
+              recipientName: null,
+              shippingAddress: null,
               amount: null,
               category: 'Altro',
               status: 'in_transit',
@@ -4163,6 +4322,8 @@
             store: carrier === 'Amazon' ? 'Amazon' : (carrier || 'Corriere'),
             title: carrier ? `Spedizione ${carrier}` : `Pacco #${compact.slice(-6)}`,
             orderNumber: null,
+            recipientName: null,
+            shippingAddress: null,
             amount: null,
             category: 'Altro',
             status: 'in_transit',
@@ -4261,6 +4422,8 @@ Analizza il testo o l'immagine forniti ed estrai ESCLUSIVAMENTE un oggetto JSON 
     "store": string,
     "title": string,
     "orderNumber": string | null,
+    "recipientName": string | null,
+    "shippingAddress": string | null,
     "amount": number | null,
     "category": one of ${JSON.stringify(CATEGORIES)},
     "status": "ordered" | "in_transit" | "out_for_delivery" | "in_pickup" | "delivered" | "return_in_progress" | "refunded",
@@ -4281,10 +4444,15 @@ Analizza il testo o l'immagine forniti ed estrai ESCLUSIVAMENTE un oggetto JSON 
     "notes": string | null
   }
 }
-Regola severa per il reso: compila "returnWindowDays" (numero intero di giorni dalla consegna), "returnDeadlineDate" ("YYYY-MM-DD") e "isNonReturnable" SOLO se nel testo o nell'immagine è scritto esplicitamente (es. "reso entro il 31/01/2027", "hai 30 giorni per restituire", "articolo non idoneo al reso"); altrimenti lascia null (e false per isNonReturnable) senza mai indovinare.`;
+Regole importanti:
+- Per "recipientName": estrai il nome e cognome COMPLETO del destinatario reale della spedizione leggendo SOLO la sezione "Indirizzo di spedizione" / "Destinatario" / "Consegna a". NON usare MAI il nome di chi ha inoltrato l'email (Fwd:/I:, Da:, Mittente:) né il titolare dell'account se diverso; se assente lascia null.
+- Per "shippingAddress": estrai l'indirizzo di consegna (o punto ritiro) in forma BREVE e PULITA: solo via/civico e città (es. "Via Municipio 154, Recale"), OMETTENDO CAP, provincia, Italia o telefono. Se assente lascia null.
+- Regola severa per il reso: compila "returnWindowDays" (numero intero di giorni dalla consegna), "returnDeadlineDate" ("YYYY-MM-DD") e "isNonReturnable" SOLO se nel testo o nell'immagine è scritto esplicitamente (es. "reso entro il 31/01/2027", "hai 30 giorni per restituire", "articolo non idoneo al reso"); altrimenti lascia null (e false per isNonReturnable) senza mai indovinare.`;
 
         const parts = [{ text: prompt }];
-        if (text) parts.push({ text: `Testo da analizzare:\n${text}` });
+        if (text) {
+          parts.push({ text: `Testo da analizzare:\n${text}` });
+        }
         if (state.smartImageBase64) {
           const [meta, b64] = state.smartImageBase64.split(',');
           const mimeType = (meta.match(/data:(.*?);base64/) || [])[1] || 'image/jpeg';
@@ -4335,6 +4503,8 @@ Regola severa per il reso: compila "returnWindowDays" (numero intero di giorni d
         }
 
         ex.carrier = detectCarrier(ex.carrier, ex.trackingCode, ex.store);
+        ex.recipientName = cleanRecipientName(ex.recipientName);
+        ex.shippingAddress = cleanShortShippingAddress(ex.shippingAddress, ex.recipientName);
         const detMatch = findDeterministicOrderMatch(ex);
 
         const result = {
@@ -4378,10 +4548,14 @@ Regola severa per il reso: compila "returnWindowDays" (numero intero di giorni d
         const { safeStore, safeTitle, safeCategory } = computeProtectedUpdateFields(existing, ex);
         const showWarrantyProposal = !existing.warranty?.enabled && (ex.hasWarranty === true || warrantySmartHit);
         const changes = [];
+        const nextRecip = mergeRecipientName(existing.recipientName, ex.recipientName);
+        const nextAddr = mergeShippingAddress(existing.shippingAddress, ex.shippingAddress, nextRecip || existing.recipientName);
 
         if (safeStore && safeStore !== existing.store) changes.push({ label: 'Store', oldVal: existing.store, newVal: safeStore });
         if (safeTitle && safeTitle !== existing.title) changes.push({ label: 'Prodotto', oldVal: existing.title, newVal: safeTitle });
         if (safeCategory && safeCategory !== existing.category) changes.push({ label: 'Categoria', oldVal: existing.category, newVal: safeCategory });
+        if (nextRecip && nextRecip !== existing.recipientName) changes.push({ label: 'Destinatario', oldVal: existing.recipientName || '—', newVal: nextRecip });
+        if (nextAddr && nextAddr !== existing.shippingAddress) changes.push({ label: 'Indirizzo', oldVal: existing.shippingAddress || '—', newVal: nextAddr });
         if (ex.status && STATUS_META[ex.status] && ex.status !== existing.status) {
           changes.push({ label: 'Stato', oldVal: STATUS_META[existing.status]?.label || existing.status, newVal: STATUS_META[ex.status].label });
         }
@@ -4472,12 +4646,15 @@ Regola severa per il reso: compila "returnWindowDays" (numero intero di giorni d
         const returnSummary = previewOrder.returnPolicy.nonReturnable
           ? 'Non restituibile'
           : (previewOrder.returnPolicy.deadlineDate
-              ? `Entro ${formatDateIT(previewOrder.returnPolicy.deadlineDate)} · ${previewOrder.returnPolicy.reason}`
-              : previewOrder.returnPolicy.reason);
-
+            ? `Entro ${formatDateIT(previewOrder.returnPolicy.deadlineDate)} (${formatReturnSourceLabel(previewOrder.returnPolicy.source)})`
+            : `${previewOrder.returnPolicy.windowDays || 14} gg · ${previewOrder.returnPolicy.reason || formatReturnSourceLabel(previewOrder.returnPolicy.source)}`);
+        const cleanRecip = cleanRecipientName(ex.recipientName);
+        const cleanAddr = cleanShortShippingAddress(ex.shippingAddress, cleanRecip);
         const rows = [
           ['Store', ex.store || 'E-commerce'],
           ['Prodotto', ex.title || 'Pacco in arrivo'],
+          cleanRecip ? ['Destinatario', cleanRecip] : null,
+          cleanAddr ? ['Indirizzo', cleanAddr] : null,
           ['Categoria', ex.category || 'Altro'],
           ['Stato', STATUS_META[ex.status]?.label || 'Ordinato'],
           ['Politica reso', returnSummary],
@@ -4535,6 +4712,8 @@ Regola severa per il reso: compila "returnWindowDays" (numero intero di giorni d
         store: ex.store || 'E-commerce',
         title: ex.title || 'Pacco in arrivo',
         orderNumber: ex.orderNumber,
+        recipientName: ex.recipientName,
+        shippingAddress: ex.shippingAddress,
         amount: parseAmount(ex.amount),
         category: ex.category || 'Altro',
         status: ex.status || 'ordered',
@@ -4576,6 +4755,10 @@ Regola severa per il reso: compila "returnWindowDays" (numero intero di giorni d
       if (safeTitle) existing.title = safeTitle;
       if (safeCategory) existing.category = safeCategory;
       existing.orderNumber = pick(existing.orderNumber, ex.orderNumber);
+      const mergedRecip = mergeRecipientName(existing.recipientName, ex.recipientName);
+      if (mergedRecip) existing.recipientName = mergedRecip;
+      const mergedAddr = mergeShippingAddress(existing.shippingAddress, ex.shippingAddress, existing.recipientName);
+      if (mergedAddr) existing.shippingAddress = mergedAddr;
       if (parsedAmt !== null) existing.amount = parsedAmt;
       existing.trackingCode = pick(existing.trackingCode, ex.trackingCode ? cleanTrackingCode(String(ex.trackingCode)) : null);
       if (cleanTrackUrl) existing.trackingUrl = cleanTrackUrl;
